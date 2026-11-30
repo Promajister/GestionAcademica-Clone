@@ -1,5 +1,5 @@
 import { Actividad } from './actividades';
-import { ProtegidoEntrada, protegidoAfecta } from './generador';
+import { ProtegidoEntrada, protegidoAfecta } from './protegidos';
 
 // GEN-F03 / GEN-F04: validadores de cruces sobre el horario completo (propias y externas)
 
@@ -206,7 +206,7 @@ export function crucesDeDocente(actividades: Actividad[]): CruceDocente[] {
 }
 
 // No se asignan clases en bloques protegidos: una clase dentro de uno que alcanza a sus
-// estudiantes o docentes se informa (y, como los cruces, impide cerrar el horario)
+// estudiantes o docentes se informa, igual que los cruces
 export function crucesConProtegidos(
   actividades: Actividad[],
   protegidos: ProtegidoEntrada[],

@@ -2,6 +2,7 @@ import { TipoContrato } from '@prisma/client';
 import { mismaJornada } from '../common/grilla';
 
 export type OrigenActividad = 'INTERNA' | 'EXTERNA';
+export type EstadoActividad = 'ACTIVO' | 'PROPUESTA' | 'BORRADOR';
 
 export interface DocenteActividad {
   id_usuario: number;
@@ -27,6 +28,8 @@ export interface BloqueActividad {
   sala: string | null;
   sala_externa: string | null;
   docentes: DocenteActividad[];
+  // Clases propias: de qué horario viene (vigente o propuesta guardada). Externas: null
+  estado?: EstadoActividad | null;
 }
 
 // Bloques seguidos de un mismo curso, día y sala: lo que la grilla dibuja como una clase
@@ -48,6 +51,7 @@ export interface Actividad {
   sala: string | null;
   sala_externa: string | null;
   docentes: DocenteActividad[];
+  estado?: EstadoActividad | null;
 }
 
 const lugar = (b: { id_sala: number | null; sala_externa: string | null }) =>
@@ -113,6 +117,7 @@ export function agruparActividades(bloques: BloqueActividad[]): Actividad[] {
       sala: b.sala,
       sala_externa: b.sala_externa,
       docentes: [...b.docentes],
+      estado: b.estado ?? null,
     };
     actividades.push(actual);
   }

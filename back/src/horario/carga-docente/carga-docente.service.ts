@@ -43,7 +43,8 @@ export class CargaDocenteService {
   ) {
     const cursos = await this.prisma.curso.findMany({
       where: {
-        ...(semestreActual != null && { semestre: semestreActual }),
+        // `semestre` del filtro es el nivel de la malla (curso.semestre es el período del año)
+        ...(semestreActual != null && { malla: { semestre: semestreActual } }),
         year: yearActual,
         asignatura: { origen: TipoOrigen.INTERNA },
       },

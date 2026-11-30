@@ -36,9 +36,6 @@ import { ActividadDTO, PropuestaApiService } from '../../services/propuesta-api.
 import { forkJoin, of } from 'rxjs';
 import { catchError } from 'rxjs/operators';
 
-// Año de la propuesta de horario (mismo criterio que Grilla semanal y Carga docente)
-const YEAR_PROPUESTA = 2026;
-
 interface BloqueFilaForm {
   dia: DiaSemana;
   bloque_inicio: number;
@@ -179,7 +176,7 @@ export class HorarioAsignaturasComponent implements OnInit {
     return (a.grupos ?? []).map((g) => `Grupo ${g.grupo}: ${g.cupo}`).join(' · ');
   }
 
-  // Clases de la asignatura en la propuesta de horario, en orden de día y bloque
+  // Clases de la asignatura (horario vigente o propuesta guardada), en orden de día y bloque
   clasesDe(a: AsignaturaDTO): ActividadDTO[] {
     return this.clasesPropuesta
       .filter((x) => x.codigo === a.codigo && x.id_plan === a.id_plan)
@@ -225,7 +222,8 @@ export class HorarioAsignaturasComponent implements OnInit {
     this.cargando = true;
     forkJoin(
       [1, 2].map((periodo) =>
-        this.propuestaApi.obtener(YEAR_PROPUESTA, periodo).pipe(catchError(() => of(null))),
+        // Por plan: el horario vigente si existe; si no, la propuesta guardada
+        this.propuestaApi.clases(periodo).pipe(catchError(() => of(null))),
       ),
     ).subscribe((propuestas) => {
       this.clasesPropuesta = propuestas

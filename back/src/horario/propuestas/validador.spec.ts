@@ -1,6 +1,6 @@
 import { AlcanceBloqueProtegido, TipoContrato } from '@prisma/client';
 import { Actividad, BloqueActividad, agruparActividades } from './actividades';
-import { ProtegidoEntrada } from './generador';
+import { ProtegidoEntrada } from './protegidos';
 import {
   crucesConProtegidos,
   crucesDeDocente,

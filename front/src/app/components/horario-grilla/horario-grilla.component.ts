@@ -21,7 +21,8 @@ export type TipoCeldaGrilla =
   | 'CLASE_PROPIA'
   | 'CLASE_EXTERNA'
   | 'PROTEGIDO'
-  | 'DISPONIBLE';
+  | 'DISPONIBLE'
+  | 'PROPUESTA';
 
 export interface CeldaGrilla {
   dia: DiaSemana;
@@ -47,6 +48,11 @@ export interface CeldaGrilla {
   cruceDetalle?: string;
   // Carrera y nivel de la clase, para la vista por sala donde se mezclan niveles
   nivel?: string;
+  // Propuesta de horario: docente(s) del curso o aviso de curso sin docente
+  docente?: string;
+  sin_docente?: boolean;
+  // Clase de la propuesta guardada (aún no vigente): se marca con la etiqueta "Propuesta"
+  de_propuesta?: boolean;
 }
 
 // Celda soltada en otro día y bloque: bloque_inicio es el bloque donde se soltó
@@ -80,7 +86,8 @@ export class HorarioGrillaComponent implements OnInit {
   @Input() subtitulo = '';
   @Input() modo: 'lectura' | 'seleccion' = 'lectura';
   // 'disponibilidad' muestra la leyenda de DIS-F02 (Disponible / Protegido)
-  @Input() leyenda: 'horario' | 'disponibilidad' = 'horario';
+  // 'propuesta' muestra Externa / Curso propuesto / Protegido (página de propuesta)
+  @Input() leyenda: 'horario' | 'disponibilidad' | 'propuesta' = 'horario';
 
   // Activa el arrastre de las celdas con arrastrable = true
   @Input() arrastrable = false;

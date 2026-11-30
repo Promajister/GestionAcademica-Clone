@@ -1,7 +1,5 @@
 import { PrismaClient, TipoSala, TipoDia, TipoOrigen, TipoCurso, AlcanceBloqueProtegido, TipoContrato } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
-import * as fs from 'fs';
-import * as path from 'path';
 import e from 'express';
 
 const prisma = new PrismaClient();
@@ -446,72 +444,176 @@ async function main() {
   await seedColaboradores();
   await seedCentrosEducativos();
   await seedHorario();
-  await seedCargaDocente2026(hashed);
+  await eliminarProfesoresDemo();
+  await seedDocentes(hashed);
+  await seedCursos2026();
 
-  console.log('Seed OK: usuarios/roles/permisos/colaboradores/centros/horario.');
 }
 
-// ---------- GRUPOS Y CARGA DOCENTE 2026 (planillas de Recursos) ----------
-// Datos en prisma/datos/carga-docente-2026.json, generados desde "carga docente primer/segundo
-// semestre.xlsx" y los horarios "HORARIO *.docx". Crea solo los docentes de las planillas (correo de
-// prueba @docente.test; un grupo sin docente conocido queda sin carga), su disponibilidad (los bloques donde
-// hacen clases en los horarios reales), las asignaturas que faltaban en las mallas y un curso por grupo
-// con sus inscritos; asigna la carga solo a los grupos que aún no tienen docente.
-// Idempotente: no pisa contraseñas, cargas ni disponibilidad ya declaradas.
-interface DatosCarga {
-  docentes: {
-    email: string;
-    nombre: string;
-    contrato: 'PLANTA' | 'HORAS';
-    // Bloques "día-bloque" (ej. "2-7": martes, bloque 7)
-    disponibilidad?: string[];
-  }[];
-  asignaturas_nuevas: {
-    codigo: string;
-    nombre: string;
-    codigo_carrera: string;
-    year: number;
-    semestre: number;
-    catedraSemanal: number;
-    tallerSemanal: number;
-    labSemanal: number;
-  }[];
-  grupos: { codigo: string; grupo: string; inscritos: number; docentes: { email: string; horas: number }[] }[];
+// ---------- DOCENTES Y CURSOS 2026 ----------
+// Datos ingresados desde "carga docente primer/segundo semestre.xlsx".
+
+const YEAR_CURSOS = 2026;
+
+// Profesores de prueba (DIS-F02) que se eliminan
+const EMAILS_PROFESORES_DEMO = [
+  'profesor.horas@gestion.uta.cl',
+  'profesor.horas2@gestion.uta.cl',
+  'profesor.planta@gestion.uta.cl',
+];
+
+type CursoSeed = {
+  codigo: string;
+  tipo: TipoCurso;
+  grupo: string;
+  semestre: number; // período: 1 o 2
+  inscritos: number;
+  id_plan: number;
+  docente: string | null; // email del docente
+  horas: number | null; // horas de la carga docente
+};
+
+// Los marcados "existente" ya tienen usuario: solo se les agrega el perfil Profesor
+// disponibilidad: bloques "día-bloque" (id_dia-id_bloque, ej. "2-7" = martes bloque 7) donde
+// cada docente hace clases en los horarios reales 2026 (DIS-F02). Solo se carga si el docente
+// aún no declaró la suya. Para los de planta es referencial: el generador los toma disponibles siempre.
+const DOCENTES: {
+  email: string;
+  nombre: string;
+  contrato: TipoContrato;
+  existente?: boolean;
+  disponibilidad?: string[];
+}[] = [
+  { email: 'alan.rodriguez@academicos.uta.cl', nombre: 'Alan Erick Rodriguez Valdivia', contrato: TipoContrato.HORAS, disponibilidad: ['1-3', '1-4', '4-3', '4-4'] },
+  { email: 'alberto.diaz@academicos.uta.cl', nombre: 'Alberto Eugenio Díaz Araya', contrato: TipoContrato.PLANTA, disponibilidad: ['2-9', '2-10', '3-9', '3-10'] },
+  { email: 'alfonso.diaz@academicos.uta.cl', nombre: 'Alfonso Alejandro Díaz Aguad', contrato: TipoContrato.PLANTA, disponibilidad: ['1-5', '1-6', '2-9', '2-10', '3-1', '3-2', '4-3', '4-4'] },
+  { email: 'amalia.rojas@academicos.uta.cl', nombre: 'Amalia Paz Rojas Varela', contrato: TipoContrato.HORAS, disponibilidad: ['1-5', '1-6', '1-9', '1-10', '3-3', '3-4', '3-9', '3-10', '4-3', '4-4', '4-5', '4-6', '4-7', '4-8', '5-9', '5-10'] },
+  { email: 'carlos.donoso@academicos.uta.cl', nombre: 'Carlos David Donoso Rojas', contrato: TipoContrato.PLANTA, disponibilidad: ['3-1', '3-2', '3-3', '3-4', '5-3', '5-4', '5-5', '5-6'] },
+  { email: 'carlos.choque@academicos.uta.cl', nombre: 'Carlos Omar Choque Mariño', contrato: TipoContrato.PLANTA, disponibilidad: ['2-1', '2-2', '2-3', '2-4', '3-3', '3-4', '4-1', '4-2', '4-3', '4-4', '4-7', '4-8'] },
+  { email: 'christian.jamett@academicos.uta.cl', nombre: 'Christian Rodrigo Jamett Ibarra', contrato: TipoContrato.HORAS, disponibilidad: ['1-7', '1-8', '1-9', '1-10', '2-3', '2-4', '2-7', '2-8', '2-9', '2-10', '4-3', '4-4', '5-1', '5-2', '5-3', '5-4', '5-5', '5-6'] },
+  { email: 'elias.pizarro@academicos.uta.cl', nombre: 'Elias Pizarro Pizarro', contrato: TipoContrato.PLANTA, disponibilidad: ['1-11', '1-12', '2-9', '2-10', '2-11', '2-12', '3-11', '3-12', '4-11', '4-12', '5-9', '5-10'] },
+  { email: 'guillem.serra@academicos.uta.cl', nombre: 'Guillem Serra Bou', contrato: TipoContrato.HORAS, disponibilidad: ['1-3', '1-4', '1-7', '1-8', '1-9', '1-10', '2-7', '2-8', '2-9', '2-10', '3-7', '3-8', '3-9', '3-10', '4-5', '4-6', '5-7', '5-8', '5-9', '5-10'] },
+  { email: 'jc_pedhg@gestion.uta.cl', nombre: 'Ignacio Alonso Jara Parra', contrato: TipoContrato.PLANTA, existente: true, disponibilidad: ['1-9', '1-10', '2-7', '2-8', '3-9', '3-10', '3-11', '3-12', '4-3', '4-4', '4-7', '4-8'] },
+  { email: 'ivanna.margarucci@academicos.uta.cl', nombre: 'Ivanna Margarucci', contrato: TipoContrato.PLANTA, disponibilidad: ['1-7', '1-8', '2-7', '2-8', '3-1', '3-2', '3-7', '3-8', '4-5', '4-6'] },
+  { email: 'jeans.gonzalez@academicos.uta.cl', nombre: 'Jeans Manuel González Sperrhake', contrato: TipoContrato.HORAS, disponibilidad: ['2-12', '3-12', '4-12', '5-9', '5-10', '5-11', '5-12'] },
+  { email: 'jose.soto@academicos.uta.cl', nombre: 'José Julián Soto Lara', contrato: TipoContrato.HORAS, disponibilidad: ['2-11', '2-12', '4-7', '4-8', '5-3', '5-4'] },
+  { email: 'juan.leon@academicos.uta.cl', nombre: 'Juan Pablo Leon Ancasi', contrato: TipoContrato.HORAS, disponibilidad: ['1-11', '1-12', '2-9', '2-10', '2-11', '2-12', '5-11', '5-12'] },
+  { email: 'luis.castro@academicos.uta.cl', nombre: 'Luis Eduardo Castro Castro', contrato: TipoContrato.PLANTA, disponibilidad: ['1-5', '1-6', '2-1', '2-2', '2-7', '2-8', '3-7', '3-8', '4-7', '4-8', '5-7', '5-8'] },
+  { email: 'marisol.palma@academicos.uta.cl', nombre: 'Marisol Haydee Palma Behnke', contrato: TipoContrato.PLANTA },
+  { email: 'misael.camus@academicos.uta.cl', nombre: 'Misael Heriberto Camus Ibacache', contrato: TipoContrato.PLANTA, disponibilidad: ['1-3', '1-4', '1-5', '1-6', '2-9', '2-10', '4-5', '4-6', '5-3', '5-4', '5-5', '5-6'] },
+  { email: 'monica.meza@academicos.uta.cl', nombre: 'Monica Soledad Meza Aliaga', contrato: TipoContrato.PLANTA, disponibilidad: ['1-3', '1-4', '3-3', '3-4', '5-3', '5-4'] },
+  { email: 'oliver.meseguer@academicos.uta.cl', nombre: 'Oliver Meseguer Ruiz', contrato: TipoContrato.PLANTA, disponibilidad: ['2-3', '2-4', '3-3', '3-4', '4-5', '4-6', '5-3', '5-4'] },
+  { email: 'oscar.corvacho@academicos.uta.cl', nombre: 'Oscar Alexander Corvacho Ganahin', contrato: TipoContrato.HORAS, disponibilidad: ['2-11', '2-12', '3-11', '3-12', '4-11', '4-12'] },
+  { email: 'patricia.palma@academicos.uta.cl', nombre: 'Patricia Nataly Palma Maturana', contrato: TipoContrato.PLANTA, disponibilidad: ['1-5', '1-6', '1-7', '1-8', '3-7', '3-8', '3-9', '3-10'] },
+  { email: 'raul.bustos@academicos.uta.cl', nombre: 'Raul Antonio Bustos Gonzalez', contrato: TipoContrato.HORAS, disponibilidad: ['2-3', '2-4', '2-7', '2-8', '4-3', '4-4', '4-7', '4-8', '5-7', '5-8'] },
+];
+
+const CURSOS_2026: CursoSeed[] = [
+  // ---------- PRIMER SEMESTRE ----------
+  { codigo: 'HG068', tipo: TipoCurso.CATEDRA, grupo: 'A', semestre: 1, inscritos: 22, id_plan: 2, docente: 'christian.jamett@academicos.uta.cl', horas: 4 },
+  { codigo: 'HG068', tipo: TipoCurso.TALLER, grupo: 'A', semestre: 1, inscritos: 22, id_plan: 2, docente: 'christian.jamett@academicos.uta.cl', horas: 2 },
+  { codigo: 'HG069', tipo: TipoCurso.CATEDRA, grupo: 'A', semestre: 1, inscritos: 23, id_plan: 2, docente: 'luis.castro@academicos.uta.cl', horas: 4 },
+  { codigo: 'HG069', tipo: TipoCurso.TALLER, grupo: 'A', semestre: 1, inscritos: 23, id_plan: 2, docente: 'luis.castro@academicos.uta.cl', horas: 2 },
+  { codigo: 'HG070', tipo: TipoCurso.CATEDRA, grupo: 'A', semestre: 1, inscritos: 23, id_plan: 2, docente: 'monica.meza@academicos.uta.cl', horas: 4 },
+  { codigo: 'HG070', tipo: TipoCurso.TALLER, grupo: 'A', semestre: 1, inscritos: 23, id_plan: 2, docente: 'monica.meza@academicos.uta.cl', horas: 2 },
+  { codigo: 'HG075', tipo: TipoCurso.CATEDRA, grupo: 'A', semestre: 1, inscritos: 22, id_plan: 2, docente: 'ivanna.margarucci@academicos.uta.cl', horas: 2 },
+  { codigo: 'HG075', tipo: TipoCurso.TALLER, grupo: 'A', semestre: 1, inscritos: 22, id_plan: 2, docente: 'ivanna.margarucci@academicos.uta.cl', horas: 2 },
+  { codigo: 'HG095', tipo: TipoCurso.CATEDRA, grupo: 'A', semestre: 1, inscritos: 10, id_plan: 1, docente: 'raul.bustos@academicos.uta.cl', horas: 2 },
+  { codigo: 'HG095', tipo: TipoCurso.TALLER, grupo: 'A', semestre: 1, inscritos: 10, id_plan: 1, docente: 'raul.bustos@academicos.uta.cl', horas: 2 },
+  { codigo: 'HG096', tipo: TipoCurso.CATEDRA, grupo: 'A', semestre: 1, inscritos: 11, id_plan: 1, docente: 'amalia.rojas@academicos.uta.cl', horas: 2 },
+  { codigo: 'HG096', tipo: TipoCurso.TALLER, grupo: 'A', semestre: 1, inscritos: 11, id_plan: 1, docente: 'amalia.rojas@academicos.uta.cl', horas: 2 },
+  { codigo: 'HG272', tipo: TipoCurso.CATEDRA, grupo: 'A', semestre: 1, inscritos: 1, id_plan: 3, docente: 'elias.pizarro@academicos.uta.cl', horas: 6 },
+  { codigo: 'HG274', tipo: TipoCurso.CATEDRA, grupo: 'A', semestre: 1, inscritos: 0, id_plan: 3, docente: null, horas: null },
+  { codigo: 'HG402', tipo: TipoCurso.CATEDRA, grupo: 'A', semestre: 1, inscritos: 2, id_plan: 3, docente: 'misael.camus@academicos.uta.cl', horas: 4 },
+  { codigo: 'HG407', tipo: TipoCurso.CATEDRA, grupo: 'A', semestre: 1, inscritos: 2, id_plan: 3, docente: 'jeans.gonzalez@academicos.uta.cl', horas: 4 },
+  { codigo: 'HG408', tipo: TipoCurso.CATEDRA, grupo: 'A', semestre: 1, inscritos: 1, id_plan: 3, docente: 'oscar.corvacho@academicos.uta.cl', horas: 8 },
+  { codigo: 'HG422', tipo: TipoCurso.CATEDRA, grupo: 'A', semestre: 1, inscritos: 18, id_plan: 1, docente: 'alberto.diaz@academicos.uta.cl', horas: 4 },
+  { codigo: 'HG423', tipo: TipoCurso.CATEDRA, grupo: 'A', semestre: 1, inscritos: 19, id_plan: 1, docente: 'jc_pedhg@gestion.uta.cl', horas: 4 },
+  { codigo: 'HG424', tipo: TipoCurso.CATEDRA, grupo: 'A', semestre: 1, inscritos: 18, id_plan: 1, docente: 'oscar.corvacho@academicos.uta.cl', horas: 4 },
+  { codigo: 'HG430', tipo: TipoCurso.CATEDRA, grupo: 'A', semestre: 1, inscritos: 12, id_plan: 1, docente: 'carlos.choque@academicos.uta.cl', horas: 4 },
+  { codigo: 'HG431', tipo: TipoCurso.CATEDRA, grupo: 'A', semestre: 1, inscritos: 11, id_plan: 1, docente: 'misael.camus@academicos.uta.cl', horas: 4 },
+  { codigo: 'HG432', tipo: TipoCurso.CATEDRA, grupo: 'A', semestre: 1, inscritos: 12, id_plan: 1, docente: 'elias.pizarro@academicos.uta.cl', horas: 4 },
+  { codigo: 'HG433', tipo: TipoCurso.CATEDRA, grupo: 'A', semestre: 1, inscritos: 12, id_plan: 1, docente: 'guillem.serra@academicos.uta.cl', horas: 4 },
+  { codigo: 'HG434', tipo: TipoCurso.CATEDRA, grupo: 'A', semestre: 1, inscritos: 11, id_plan: 1, docente: 'guillem.serra@academicos.uta.cl', horas: 4 },
+  { codigo: 'HG441', tipo: TipoCurso.CATEDRA, grupo: 'A', semestre: 1, inscritos: 13, id_plan: 1, docente: 'patricia.palma@academicos.uta.cl', horas: 4 },
+  { codigo: 'HG442', tipo: TipoCurso.CATEDRA, grupo: 'A', semestre: 1, inscritos: 15, id_plan: 1, docente: 'alfonso.diaz@academicos.uta.cl', horas: 4 },
+  { codigo: 'HG443', tipo: TipoCurso.CATEDRA, grupo: 'A', semestre: 1, inscritos: 15, id_plan: 1, docente: 'juan.leon@academicos.uta.cl', horas: 4 },
+  { codigo: 'HG443', tipo: TipoCurso.TALLER, grupo: 'A', semestre: 1, inscritos: 15, id_plan: 1, docente: 'juan.leon@academicos.uta.cl', horas: 2 },
+  { codigo: 'HG444', tipo: TipoCurso.CATEDRA, grupo: 'A', semestre: 1, inscritos: 11, id_plan: 1, docente: 'guillem.serra@academicos.uta.cl', horas: 4 },
+  { codigo: 'HG445', tipo: TipoCurso.CATEDRA, grupo: 'A', semestre: 1, inscritos: 14, id_plan: 1, docente: 'guillem.serra@academicos.uta.cl', horas: 2 },
+  { codigo: 'HG445', tipo: TipoCurso.TALLER, grupo: 'A', semestre: 1, inscritos: 14, id_plan: 1, docente: 'guillem.serra@academicos.uta.cl', horas: 2 },
+  { codigo: 'HG450', tipo: TipoCurso.CATEDRA, grupo: 'A', semestre: 1, inscritos: 9, id_plan: 1, docente: 'alan.rodriguez@academicos.uta.cl', horas: 4 },
+  // ---------- SEGUNDO SEMESTRE ----------
+  { codigo: 'HG057', tipo: TipoCurso.CATEDRA, grupo: 'A', semestre: 2, inscritos: 3, id_plan: 3, docente: 'marisol.palma@academicos.uta.cl', horas: 6 },
+  { codigo: 'HG076', tipo: TipoCurso.CATEDRA, grupo: 'A', semestre: 2, inscritos: 21, id_plan: 2, docente: 'jose.soto@academicos.uta.cl', horas: 4 },
+  { codigo: 'HG076', tipo: TipoCurso.TALLER, grupo: 'A', semestre: 2, inscritos: 21, id_plan: 2, docente: 'jose.soto@academicos.uta.cl', horas: 2 },
+  { codigo: 'HG077', tipo: TipoCurso.CATEDRA, grupo: 'A', semestre: 2, inscritos: 21, id_plan: 2, docente: 'misael.camus@academicos.uta.cl', horas: 4 },
+  { codigo: 'HG078', tipo: TipoCurso.CATEDRA, grupo: 'A', semestre: 2, inscritos: 17, id_plan: 2, docente: 'jc_pedhg@gestion.uta.cl', horas: 2 },
+  { codigo: 'HG078', tipo: TipoCurso.TALLER, grupo: 'A', semestre: 2, inscritos: 17, id_plan: 2, docente: 'jc_pedhg@gestion.uta.cl', horas: 2 },
+  { codigo: 'HG094', tipo: TipoCurso.CATEDRA, grupo: 'A', semestre: 2, inscritos: 15, id_plan: 1, docente: 'juan.leon@academicos.uta.cl', horas: 2 },
+  { codigo: 'HG094', tipo: TipoCurso.TALLER, grupo: 'A', semestre: 2, inscritos: 15, id_plan: 1, docente: 'juan.leon@academicos.uta.cl', horas: 2 },
+  { codigo: 'HG139', tipo: TipoCurso.TALLER, grupo: 'A', semestre: 2, inscritos: 11, id_plan: 1, docente: 'christian.jamett@academicos.uta.cl', horas: 6 },
+  { codigo: 'HG275', tipo: TipoCurso.CATEDRA, grupo: 'A', semestre: 2, inscritos: 2, id_plan: 3, docente: 'marisol.palma@academicos.uta.cl', horas: 4 },
+  { codigo: 'HG276', tipo: TipoCurso.CATEDRA, grupo: 'A', semestre: 2, inscritos: 2, id_plan: 3, docente: 'carlos.donoso@academicos.uta.cl', horas: 6 },
+  { codigo: 'HG278', tipo: TipoCurso.CATEDRA, grupo: 'A', semestre: 2, inscritos: 2, id_plan: 3, docente: 'alan.rodriguez@academicos.uta.cl', horas: 4 },
+  { codigo: 'HG419', tipo: TipoCurso.CATEDRA, grupo: 'A', semestre: 2, inscritos: 0, id_plan: 1, docente: null, horas: null },
+  { codigo: 'HG420', tipo: TipoCurso.CATEDRA, grupo: 'A', semestre: 2, inscritos: 0, id_plan: 1, docente: null, horas: null },
+  { codigo: 'HG421', tipo: TipoCurso.CATEDRA, grupo: 'A', semestre: 2, inscritos: 0, id_plan: 1, docente: null, horas: null },
+  { codigo: 'HG426', tipo: TipoCurso.CATEDRA, grupo: 'A', semestre: 2, inscritos: 15, id_plan: 1, docente: 'misael.camus@academicos.uta.cl', horas: 4 },
+  { codigo: 'HG427', tipo: TipoCurso.CATEDRA, grupo: 'A', semestre: 2, inscritos: 16, id_plan: 1, docente: 'carlos.choque@academicos.uta.cl', horas: 4 },
+  { codigo: 'HG428', tipo: TipoCurso.CATEDRA, grupo: 'A', semestre: 2, inscritos: 16, id_plan: 1, docente: 'oliver.meseguer@academicos.uta.cl', horas: 4 },
+  { codigo: 'HG429', tipo: TipoCurso.CATEDRA, grupo: 'A', semestre: 2, inscritos: 15, id_plan: 1, docente: 'christian.jamett@academicos.uta.cl', horas: 4 },
+  { codigo: 'HG435', tipo: TipoCurso.CATEDRA, grupo: 'A', semestre: 2, inscritos: 12, id_plan: 1, docente: 'luis.castro@academicos.uta.cl', horas: 4 },
+  { codigo: 'HG436', tipo: TipoCurso.CATEDRA, grupo: 'A', semestre: 2, inscritos: 12, id_plan: 1, docente: 'alfonso.diaz@academicos.uta.cl', horas: 4 },
+  { codigo: 'HG437', tipo: TipoCurso.CATEDRA, grupo: 'A', semestre: 2, inscritos: 13, id_plan: 1, docente: 'elias.pizarro@academicos.uta.cl', horas: 6 },
+  { codigo: 'HG438', tipo: TipoCurso.CATEDRA, grupo: 'A', semestre: 2, inscritos: 17, id_plan: 1, docente: 'guillem.serra@academicos.uta.cl', horas: 4 },
+  { codigo: 'HG439', tipo: TipoCurso.CATEDRA, grupo: 'A', semestre: 2, inscritos: 14, id_plan: 1, docente: 'jc_pedhg@gestion.uta.cl', horas: 4 },
+];
+
+
+async function eliminarProfesoresDemo() {
+  const demos = await prisma.usuario.findMany({
+    where: { email: { in: EMAILS_PROFESORES_DEMO } },
+    select: { id: true },
+  });
+  if (!demos.length) return;
+  const ids = demos.map((u) => u.id);
+  // Los tokens no tienen borrado en cascada; profesor, disponibilidad y cargas sí
+  await prisma.refreshToken.deleteMany({ where: { userId: { in: ids } } });
+  await prisma.passwordResetToken.deleteMany({ where: { userId: { in: ids } } });
+  await prisma.usuario.deleteMany({ where: { id: { in: ids } } });
 }
 
-async function seedCargaDocente2026(hashedPassword: string) {
-  const archivo = path.join(__dirname, 'datos', 'carga-docente-2026.json');
-  if (!fs.existsSync(archivo)) return;
-  const datos = JSON.parse(fs.readFileSync(archivo, 'utf8')) as DatosCarga;
-
+async function seedDocentes(hashedPassword: string) {
   const rolProfesor = await prisma.rol.upsert({
     where: { clave: 'profesor' },
-    update: {},
+    update: { nombre: 'Profesor' },
     create: { clave: 'profesor', nombre: 'Profesor' },
   });
 
-  // Docentes
-  const idPorCorreo = new Map<string, number>();
-  for (const d of datos.docentes) {
-    const usuario = await prisma.usuario.upsert({
-      where: { email: d.email },
-      update: { nombre: d.nombre, role: 'profesor', activo: true, rolId: rolProfesor.id },
-      create: {
-        email: d.email,
-        password: hashedPassword,
-        nombre: d.nombre,
-        role: 'profesor',
-        activo: true,
-        rolId: rolProfesor.id,
-      },
-    });
-    const contrato = d.contrato === 'PLANTA' ? TipoContrato.PLANTA : TipoContrato.HORAS;
+  for (const d of DOCENTES) {
+    let usuario = await prisma.usuario.findUnique({ where: { email: d.email } });
+    if (!usuario) {
+      if (d.existente) {
+        console.warn(`seedDocentes: no existe el usuario ${d.email}, se omite`);
+        continue;
+      }
+      usuario = await prisma.usuario.create({
+        data: {
+          email: d.email,
+          password: hashedPassword,
+          nombre: d.nombre,
+          role: 'profesor',
+          activo: true,
+          rolId: rolProfesor.id,
+        },
+      });
+    }
     await prisma.profesor.upsert({
       where: { id_usuario: usuario.id },
-      update: { contrato },
-      create: { id_usuario: usuario.id, contrato },
+      update: { contrato: d.contrato },
+      create: { id_usuario: usuario.id, contrato: d.contrato },
     });
-    idPorCorreo.set(d.email, usuario.id);
 
     // Disponibilidad: solo si el docente aún no ha declarado la suya
     if (d.disponibilidad?.length) {
@@ -520,97 +622,68 @@ async function seedCargaDocente2026(hashedPassword: string) {
         await prisma.disponibilidad.createMany({
           data: d.disponibilidad.map((k) => {
             const [id_dia, id_bloque] = k.split('-').map(Number);
-            return { id_usuario: usuario.id, id_dia, id_bloque };
+            return { id_usuario: usuario!.id, id_dia, id_bloque };
           }),
           skipDuplicates: true,
         });
       }
     }
   }
+}
 
-  // Asignaturas que no estaban en las mallas (electivos y seminarios)
-  for (const a of datos.asignaturas_nuevas) {
-    const plan = await prisma.plan.findFirst({
-      where: { codigo_carrera: a.codigo_carrera, year: a.year },
-    });
-    if (!plan) continue;
-    await prisma.asignatura.upsert({
-      where: { codigo: a.codigo },
-      update: {},
-      create: {
-        codigo: a.codigo,
-        nombre: a.nombre,
-        catedraSemanal: a.catedraSemanal,
-        tallerSemanal: a.tallerSemanal,
-        labSemanal: a.labSemanal,
-        origen: TipoOrigen.INTERNA,
-      },
-    });
+async function seedCursos2026() {
+  const idPorEmail = new Map<string, number>();
+  const usuarios = await prisma.usuario.findMany({
+    where: { email: { in: DOCENTES.map((d) => d.email) } },
+    select: { id: true, email: true },
+  });
+  for (const u of usuarios) idPorEmail.set(u.email, u.id);
+
+  for (const c of CURSOS_2026) {
     const malla = await prisma.malla.findFirst({
-      where: { codigo_asignatura: a.codigo, id_plan: plan.id_plan },
+      where: { codigo_asignatura: c.codigo, id_plan: c.id_plan },
     });
     if (!malla) {
-      await prisma.malla.create({
-        data: { id_plan: plan.id_plan, semestre: a.semestre, codigo_asignatura: a.codigo },
+      console.warn(`seedCursos2026: ${c.codigo} no está en la malla del plan ${c.id_plan}, se omite`);
+      continue;
+    }
+
+    const where = {
+      codigo_asignatura: c.codigo,
+      tipo: c.tipo,
+      grupo: c.grupo,
+      year: YEAR_CURSOS,
+      semestre: c.semestre,
+    };
+    const existente = await prisma.curso.findFirst({ where });
+    const curso = existente
+      ? await prisma.curso.update({
+          where: { id_curso: existente.id_curso },
+          data: { inscritos: c.inscritos, id_malla: malla.id_malla },
+        })
+      : await prisma.curso.create({
+          data: { ...where, inscritos: c.inscritos, id_malla: malla.id_malla },
+        });
+
+    if (!c.docente || !c.horas) continue;
+    const idUsuario = idPorEmail.get(c.docente);
+    if (!idUsuario) {
+      console.warn(`seedCursos2026: no existe el docente ${c.docente}, ${c.codigo} queda sin carga`);
+      continue;
+    }
+
+    const carga = await prisma.cargaDocente.findFirst({
+      where: { id_curso: curso.id_curso, id_usuario: idUsuario },
+    });
+    if (carga) {
+      await prisma.cargaDocente.update({
+        where: { id_carga: carga.id_carga },
+        data: { cantidad_horas: c.horas },
       });
-    }
-  }
-
-  // Un curso (cátedra) por grupo, con sus inscritos y su carga
-  const porAsignatura = new Map<string, DatosCarga['grupos']>();
-  for (const g of datos.grupos) {
-    porAsignatura.set(g.codigo, [...(porAsignatura.get(g.codigo) ?? []), g]);
-  }
-  for (const [codigo, grupos] of porAsignatura) {
-    const malla = await prisma.malla.findFirst({
-      where: { codigo_asignatura: codigo },
-      orderBy: { id_malla: 'asc' },
-    });
-    if (!malla) continue;
-    const cursos = await prisma.curso.findMany({
-      where: { codigo_asignatura: codigo, id_malla: malla.id_malla, tipo: TipoCurso.CATEDRA },
-      include: { cargaDocentes: true, horariosExternos: true },
-    });
-
-    for (const g of grupos) {
-      let curso = cursos.find((c) => c.grupo === g.grupo);
-      if (curso) {
-        await prisma.curso.update({
-          where: { id_curso: curso.id_curso },
-          data: { inscritos: g.inscritos },
-        });
-      } else {
-        curso = await prisma.curso.create({
-          data: {
-            tipo: TipoCurso.CATEDRA,
-            grupo: g.grupo,
-            inscritos: g.inscritos,
-            year: 2026,
-            semestre: malla.semestre,
-            codigo_asignatura: codigo,
-            id_malla: malla.id_malla,
-          },
-          include: { cargaDocentes: true, horariosExternos: true },
-        });
-      }
-      // La carga solo se asigna a un grupo que aún no tiene docente
-      if (curso.cargaDocentes.length === 0) {
-        const cargas = g.docentes
-          .filter((d) => idPorCorreo.has(d.email))
-          .map((d) => ({
-            id_curso: curso!.id_curso,
-            id_usuario: idPorCorreo.get(d.email)!,
-            cantidad_horas: d.horas,
-          }));
-        if (cargas.length) await prisma.cargaDocente.createMany({ data: cargas });
-      }
-    }
-
-    // El grupo A por defecto que no aparece en la planilla se quita si está vacío
-    for (const c of cursos) {
-      if (grupos.some((g) => g.grupo === c.grupo)) continue;
-      if (c.cargaDocentes.length || c.horariosExternos.length) continue;
-      await prisma.curso.delete({ where: { id_curso: c.id_curso } });
+    } else {
+      await prisma.cargaDocente.create({
+        data: { id_curso: curso.id_curso, id_usuario: idUsuario, cantidad_horas: c.horas },
+      });
     }
   }
 }
@@ -1196,26 +1269,7 @@ async function seedHorario() {
       });
     }
   }
-
-  // ADM-F03: un curso (cátedra, grupo A) por cada asignatura propia de la malla,
-  // con los mismos valores que crea AsignaturasService. Sin cursos no hay a quién asignar carga docente.
-  // Idempotente: no toca las mallas que ya tienen curso.
-  const mallasPropias = await prisma.malla.findMany({
-    where: { asignatura: { origen: TipoOrigen.INTERNA }, cursos: { none: {} } },
-  });
-  if (mallasPropias.length) {
-    await prisma.curso.createMany({
-      data: mallasPropias.map((m) => ({
-        tipo: TipoCurso.CATEDRA,
-        grupo: 'A',
-        inscritos: 22,
-        year: 2026,
-        semestre: m.semestre,
-        codigo_asignatura: m.codigo_asignatura,
-        id_malla: m.id_malla,
-      })),
-    });
-  }
+  // Los cursos de las asignaturas propias se cargan en seedCursos2026() con los datos reales.
 }
 
 main()

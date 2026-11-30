@@ -49,6 +49,14 @@ function normalizarOrigen(origen: string): TipoOrigen {
   return TipoOrigen.EXTERNA;
 }
 
+// `curso.semestre` es el período del año (1 = primer semestre, 2 = segundo), no el nivel:
+// los niveles impares se dictan en el primer semestre y los pares en el segundo.
+// `datos.semestre` / `dto.semestre` de este servicio es el nivel de la malla.
+const periodoDeNivel = (nivel: number) => (nivel % 2 === 1 ? 1 : 2);
+
+// Los cursos nuevos quedan en el año en curso (el mismo que usa la propuesta de horario)
+const yearCursos = () => new Date().getFullYear();
+
 @Injectable()
 export class AsignaturasService {
   constructor(
@@ -362,11 +370,11 @@ export class AsignaturasService {
           data: { inscritos: dto.cupo },
         });
       }
-      // El semestre se actualiza en todos los grupos, no solo en el primero
+      // Si cambia el nivel, el período de todos los grupos se ajusta a su paridad
       if (dto.semestre !== undefined && cursosMalla.length) {
         await tx.curso.updateMany({
           where: { id_curso: { in: cursosMalla.map((c) => c.id_curso) } },
-          data: { semestre: dto.semestre },
+          data: { semestre: periodoDeNivel(dto.semestre) },
         });
       }
       const curso = await tx.curso.findFirst({
@@ -504,8 +512,8 @@ export class AsignaturasService {
             tipo: TipoCurso.CATEDRA,
             grupo: g.grupo,
             inscritos: g.cupo,
-            year: 2026,
-            semestre: datos.semestre,
+            year: yearCursos(),
+            semestre: periodoDeNivel(datos.semestre),
             codigo_asignatura: datos.codigo,
             id_malla: datos.id_malla,
           },
@@ -553,8 +561,8 @@ export class AsignaturasService {
           tipo: TipoCurso.CATEDRA,
           grupo: g.grupo,
           inscritos: g.cupo,
-          year: 2026,
-          semestre: datos.semestre,
+          year: yearCursos(),
+          semestre: periodoDeNivel(datos.semestre),
           codigo_asignatura: datos.codigo,
           id_malla: datos.id_malla,
         },

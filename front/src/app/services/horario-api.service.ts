@@ -190,6 +190,111 @@ export interface MiDisponibilidadDTO {
   bloques: BloqueDisponibleDTO[];
 }
 
+// ---------- PROPUESTA DE HORARIO (HU Generar propuesta) ----------
+// Lo que se asigna son CURSOS (no asignaturas). La propuesta es por plan y
+// período (1 = primer semestre: niveles impares; 2 = segundo: niveles pares).
+// Estados en el back: BORRADOR (generado, sin guardar) y PROPUESTA (guardada).
+export type TipoCurso = 'CATEDRA' | 'TALLER' | 'LABORATORIO';
+
+export type EstadoCursoPropuesta = 'ASIGNADO' | 'PARCIAL' | 'NO_ASIGNADO';
+
+export type EstadoPropuesta = 'BORRADOR' | 'PROPUESTA';
+
+// Motivos por los que el algoritmo no pudo ubicar (todos o parte de) los bloques de un curso
+export type MotivoNoAsignado =
+  | 'SIN_BLOQUES_LIBRES' // no quedan pares de bloques libres en el nivel
+  | 'DOCENTE_SIN_DISPONIBILIDAD' // docente por horas sin disponibilidad compatible (sin declarar = 0 bloques)
+  | 'DOCENTE_OCUPADO' // el docente ya tiene otros cursos en los bloques en que está disponible
+  | 'SIN_SALA_CON_CAPACIDAD'; // hay bloques posibles, pero ninguna sala libre con capacidad
+
+// Advertencias: no detienen ni alteran la generación, solo se informan
+export type AdvertenciaCursoPropuesta =
+  | 'SIN_DOCENTE' // curso sin docente asignado: se asume siempre disponible
+  | 'SIN_INSCRITOS'; // curso con 0 inscritos: no se valida la capacidad de la sala
+
+export interface DocentePropuestaDTO {
+  id_usuario: number;
+  nombre: string;
+  contrato: 'PLANTA' | 'HORAS';
+}
+
+// Una sesión = bloques consecutivos del mismo día (normalmente un par: 1-2, 3-4, 5-6...)
+export interface SesionPropuestaDTO {
+  dia: DiaSemana;
+  bloque_inicio: number;
+  bloque_fin: number;
+  id_sala: number;
+  sala_nombre: string;
+}
+
+export interface CursoPropuestaDTO {
+  id_curso: number;
+  tipo: TipoCurso;
+  grupo: string;
+  codigo_asignatura: string;
+  nombre_asignatura: string;
+  nivel: number;
+  bloques_requeridos: number;
+  inscritos: number;
+  docentes: DocentePropuestaDTO[];
+  sesiones: SesionPropuestaDTO[];
+  estado: EstadoCursoPropuesta;
+  motivo: MotivoNoAsignado | null; // solo justo después de generar
+  detalle_motivo: string | null;
+  advertencias: AdvertenciaCursoPropuesta[];
+}
+
+export interface ResumenPropuestaDTO {
+  total_cursos: number;
+  asignados: number;
+  parciales: number;
+  no_asignados: number;
+  sin_docente: number;
+  sin_inscritos: number;
+}
+
+export interface AsignaturaSinCursosDTO {
+  codigo: string;
+  nombre: string;
+  nivel: number;
+}
+
+export interface PropuestaHorarioDTO {
+  id_plan: number;
+  codigo_carrera: string;
+  periodo: number;
+  year: number;
+  estado: EstadoPropuesta | null; // null: no hay borrador ni propuesta guardada
+  con_motivos: boolean; // los motivos no se guardan: solo vienen al generar
+  niveles: number[]; // niveles del plan que se dictan en el período
+  cursos: CursoPropuestaDTO[];
+  resumen: ResumenPropuestaDTO;
+  asignaturas_sin_cursos: AsignaturaSinCursosDTO[];
+}
+
+export interface PlanPeriodoPayload {
+  id_plan: number;
+  periodo: number;
+}
+
+export const TIPO_CURSO_LABEL: Record<TipoCurso, string> = {
+  CATEDRA: 'Cátedra',
+  TALLER: 'Taller',
+  LABORATORIO: 'Laboratorio',
+};
+
+export const MOTIVO_NO_ASIGNADO_LABEL: Record<MotivoNoAsignado, string> = {
+  SIN_BLOQUES_LIBRES: 'Sin bloques libres',
+  DOCENTE_SIN_DISPONIBILIDAD: 'Docente sin disponibilidad',
+  DOCENTE_OCUPADO: 'Docente ocupado',
+  SIN_SALA_CON_CAPACIDAD: 'Sin sala con capacidad',
+};
+
+export const ADVERTENCIA_LABEL: Record<AdvertenciaCursoPropuesta, string> = {
+  SIN_DOCENTE: 'Sin docente',
+  SIN_INSCRITOS: 'Sin inscritos',
+};
+
 @Injectable({ providedIn: 'root' })
 export class HorarioApiService {
   private http = inject(HttpClient);
@@ -393,5 +498,51 @@ export class HorarioApiService {
         }),
       },
     );
+  }
+
+  // ---------- PROPUESTA DE HORARIO ----------
+  private csrfHeaders(): HttpHeaders {
+    return new HttpHeaders({
+      'X-CSRF-Token': localStorage.getItem('app.token') ?? '',
+    });
+  }
+
+  private planPeriodoParams(p: PlanPeriodoPayload): HttpParams {
+    return new HttpParams()
+      .set('id_plan', String(p.id_plan))
+      .set('periodo', String(p.periodo));
+  }
+
+  // Borrador si existe; si no, la propuesta guardada (estado null si no hay nada)
+  getPropuesta(p: PlanPeriodoPayload): Observable<PropuestaHorarioDTO> {
+    return this.http.get<PropuestaHorarioDTO>(`${this.baseUrl}/propuestas`, {
+      params: this.planPeriodoParams(p),
+    });
+  }
+
+  // Genera y guarda el resultado como BORRADOR (reemplaza el anterior)
+  generarPropuesta(p: PlanPeriodoPayload): Observable<PropuestaHorarioDTO> {
+    return this.http.post<PropuestaHorarioDTO>(
+      `${this.baseUrl}/propuestas/generar`,
+      p,
+      { headers: this.csrfHeaders() },
+    );
+  }
+
+  // El borrador pasa a PROPUESTA (reemplaza la propuesta guardada anterior)
+  guardarPropuesta(p: PlanPeriodoPayload): Observable<PropuestaHorarioDTO> {
+    return this.http.post<PropuestaHorarioDTO>(
+      `${this.baseUrl}/propuestas/guardar`,
+      p,
+      { headers: this.csrfHeaders() },
+    );
+  }
+
+  // Elimina el borrador; la propuesta guardada no se toca
+  descartarBorrador(p: PlanPeriodoPayload): Observable<PropuestaHorarioDTO> {
+    return this.http.delete<PropuestaHorarioDTO>(`${this.baseUrl}/propuestas`, {
+      params: this.planPeriodoParams(p),
+      headers: this.csrfHeaders(),
+    });
   }
 }

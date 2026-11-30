@@ -607,7 +607,8 @@ export class BloquesProtegidosService {
     };
   }
 
-  // Clases de la propuesta que ya están en la sala en los bloques reservados
+  // Clases que ya están en la sala en los bloques reservados (horario vigente,
+  // propuesta guardada o borrador: cualquiera de ellas tendría que regenerarse)
   private async clasesEnReserva(
     tx: Tx,
     id_sala: number,
@@ -622,7 +623,7 @@ export class BloquesProtegidosService {
     const [propias, externas] = await Promise.all([
       tx.horario.findMany({
         where: filtro,
-        include: { dia: true, carga: { include: { curso: true } } },
+        include: { dia: true, curso: true },
       }),
       tx.horarioExterno.findMany({
         where: filtro,
@@ -632,7 +633,7 @@ export class BloquesProtegidosService {
     // Una línea por clase y día, con su rango de bloques (ej. "HG057 (grupo A) el LUNES bloques 1-2")
     const porClase = new Map<string, number[]>();
     for (const h of [
-      ...propias.map((x) => ({ curso: x.carga.curso, dia: x.dia.nombre, b: x.id_bloque })),
+      ...propias.map((x) => ({ curso: x.curso, dia: x.dia.nombre, b: x.id_bloque })),
       ...externas.map((x) => ({ curso: x.curso, dia: x.dia.nombre, b: x.id_bloque })),
     ]) {
       const k = `${h.curso.codigo_asignatura} (grupo ${h.curso.grupo}) el ${h.dia}`;
@@ -641,7 +642,7 @@ export class BloquesProtegidosService {
     return [...porClase].map(([k, bs]) => {
       const u = [...new Set(bs)].sort((a, b) => a - b);
       const rango = u.length > 1 ? `bloques ${u[0]}-${u[u.length - 1]}` : `bloque ${u[0]}`;
-      return `${k} ${rango} ya está en la sala: muévela o vuelve a generar la propuesta`;
+      return `${k} ${rango} ya está en la sala: vuelve a generar la propuesta`;
     });
   }
 

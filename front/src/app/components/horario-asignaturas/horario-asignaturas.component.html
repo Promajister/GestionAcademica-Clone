@@ -208,15 +208,19 @@
                     @if (clases.length) {
                       <div class="bloques-resumen">
                         @for (c of clases; track c.id) {
-                          <span class="bloque-pill bloque-pill--propia" matTooltip="Clase de la propuesta de horario (Grilla semanal)">
+                          <span
+                            class="bloque-pill bloque-pill--propia"
+                            [class.bloque-pill--de-propuesta]="c.estado === 'PROPUESTA'"
+                            [matTooltip]="c.estado === 'PROPUESTA' ? 'Clase de la propuesta guardada (aún no vigente)' : 'Clase del horario vigente'">
                             <mat-icon>schedule</mat-icon>
                             @if ((a.grupos?.length ?? 0) > 1) { Gr. {{ c.grupo }} · }
                             {{ c.dia }} B{{ c.bloque_inicio }}–{{ c.bloque_fin }} ({{ c.sala || 'Sin sala' }})
+                            @if (c.estado === 'PROPUESTA') { · Propuesta }
                           </span>
                         }
                       </div>
                     } @else {
-                      <span class="propia-pending-note" matTooltip="Se programa al generar la propuesta en Grilla semanal (necesita docente en Carga docente)">
+                      <span class="propia-pending-note" matTooltip="Se programa al generar y guardar la propuesta (Grilla semanal → Propuesta)">
                         <mat-icon>schedule</mat-icon>
                         Sin horario
                       </span>

@@ -473,3 +473,61 @@
 .cdk-drag-placeholder {
   opacity: 0.35;
 }
+
+// ---------- Propuesta de horario ----------
+.grilla-leyenda .color--propuesta {
+  background: #ede9fe;
+  border-color: #c4b5fd;
+}
+
+.celda-propuesta {
+  background: #ede9fe !important;
+  border-left: 4px solid #7c3aed !important;
+
+  .celda-codigo {
+    color: #5b21b6;
+    background: #ddd6fe;
+  }
+
+  .celda-nombre {
+    color: #3b0764;
+  }
+}
+
+// Clase de la propuesta guardada mostrada en Grilla semanal (aún no vigente)
+.celda-de-propuesta {
+  outline: 2px dashed #7c3aed;
+  outline-offset: -3px;
+}
+
+.celda-propuesta-badge {
+  font-size: 9px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #ede9fe;
+  color: #5b21b6;
+}
+
+.celda-sin-docente {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #fff7ed;
+  border: 1px solid #fed7aa;
+  color: #9a3412;
+  font-size: 10px;
+  font-weight: 700;
+  align-self: flex-start;
+
+  mat-icon {
+    font-size: 12px;
+    width: 12px;
+    height: 12px;
+  }
+}

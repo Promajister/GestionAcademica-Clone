@@ -1,7 +1,7 @@
 import { Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
-import { HttpErrorResponse } from '@angular/common/http';
 import { MatCardModule } from '@angular/material/card';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatSelectModule } from '@angular/material/select';
@@ -9,7 +9,6 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatButtonModule } from '@angular/material/button';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { MatAutocompleteModule } from '@angular/material/autocomplete';
 import { MatInputModule } from '@angular/material/input';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
@@ -28,22 +27,15 @@ import {
 import {
   ActividadCruceDTO,
   ActividadDTO,
-  CruceDocenteDTO,
-  CruceProtegidoDTO,
-  CruceSalaDTO,
-  MotivoNoAsignada,
-  NoAsignadaDTO,
+  HorarioPeriodoDTO,
   PropuestaApiService,
-  PropuestaDTO,
-  ValidacionDTO,
 } from '../../services/propuesta-api.service';
 import {
   HorarioGrillaComponent,
   CeldaGrilla,
-  MovimientoCelda,
 } from './horario-grilla.component';
 
-function formatoAlcanceLegible(bp: BloqueProtegidoDTO): string {
+export function formatoAlcanceLegible(bp: BloqueProtegidoDTO): string {
   switch (bp.alcance) {
     case 'UNIVERSIDAD':
       return 'Universidad';
@@ -71,16 +63,8 @@ function formatoAlcanceLegible(bp: BloqueProtegidoDTO): string {
 const DIAS: DiaSemana[] = ['LUNES', 'MARTES', 'MIERCOLES', 'JUEVES', 'VIERNES'];
 const idDia = (d: DiaSemana) => DIAS.indexOf(d) + 1;
 
-// Año de la propuesta que se muestra (mismo criterio que Carga docente)
-const YEAR_PROPUESTA = 2026;
-
-const MOTIVOS: Record<MotivoNoAsignada, string> = {
-  SIN_CARGA: 'Sin carga docente',
-  SIN_BLOQUES: 'Sin horas semanales',
-  SIN_SALA: 'Sin sala disponible',
-  SIN_DISPONIBILIDAD: 'Sin disponibilidad del docente',
-  SIN_BLOQUE_LIBRE: 'Sin bloque libre',
-};
+// Año del horario que se muestra: el año en curso (mismo criterio que la propuesta)
+const YEAR_HORARIO = new Date().getFullYear();
 
 // Un nivel, o todos los niveles pares o impares (un semestre del año)
 type FiltroSemestre = number | 'PARES' | 'IMPARES' | 'TODOS';
@@ -102,8 +86,6 @@ interface CeldaOcupacion {
 // Grilla que se dibuja: una por nivel, o una sola con todas las clases de una sala o de un docente
 interface GrillaVista {
   clave: string;
-  // Con "Todos los semestres" cada nivel usa la propuesta de su semestre: se arrastra si esa está en borrador
-  editable: boolean;
   titulo: string;
   subtitulo: string;
   celdas: CeldaGrilla[];
@@ -124,7 +106,6 @@ interface GrillaVista {
     MatProgressSpinnerModule,
     MatButtonModule,
     MatTooltipModule,
-    MatSnackBarModule,
     MatAutocompleteModule,
     MatInputModule,
     MatButtonToggleModule,
@@ -134,8 +115,8 @@ interface GrillaVista {
 })
 export class HorarioGrillaPageComponent implements OnInit {
   private horarioApi = inject(HorarioApiService);
+  private router = inject(Router);
   private propuestaApi = inject(PropuestaApiService);
-  private snack = inject(MatSnackBar);
 
   carreras: CarreraDTO[] = [];
   planesDisponibles: PlanDTO[] = [];
@@ -154,19 +135,15 @@ export class HorarioGrillaPageComponent implements OnInit {
   vista: 'horario' | 'salas' = 'horario';
   // En la vista de salas libres, ocultar las ocupadas
   soloLibres = false;
-  // La tarjeta de la propuesta se abre con "Generar horario" y se cierra al cerrar el horario
-  mostrarPropuesta = false;
-  confirmandoGeneracion = false;
-  // Con "Todos los semestres": semestre del año que se gestiona en la tarjeta, y la propuesta del otro
+  // Con "Todos los semestres": semestre del año que se toma como principal, y las clases del otro
   periodoTodos: 1 | 2 = 2;
-  propuestaOtra: PropuestaDTO | null = null;
+  propuestaOtra: HorarioPeriodoDTO | null = null;
   bloquesGrilla: BloqueGrillaDTO[] = [];
   // Reservas semanales de sala (bloques protegidos de alcance SALA)
   reservasSala: BloqueProtegidoDTO[] = [];
 
   readonly SEMESTRES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
-  readonly YEAR = YEAR_PROPUESTA;
-  readonly MOTIVOS = MOTIVOS;
+  readonly YEAR = YEAR_HORARIO;
   readonly DIAS_OPCIONES = [
     { id: 1, label: 'Lunes' },
     { id: 2, label: 'Martes' },
@@ -174,23 +151,15 @@ export class HorarioGrillaPageComponent implements OnInit {
     { id: 4, label: 'Jueves' },
     { id: 5, label: 'Viernes' },
   ];
-  readonly BLOQUES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 
   cargando = false;
-  guardando = false;
-  generando = false;
-  verPendientes = false;
-  verSinCarga = false;
 
   // Asignaturas de todo el plan; la vista toma las de los niveles elegidos
   asignaturasPlan: AsignaturaDTO[] = [];
   protegidosPorNivel: Record<number, BloqueProtegidoDTO[]> = {};
-  propuesta: PropuestaDTO | null = null;
+  // Clases del semestre: por plan, el horario vigente (ACTIVO) o, si no hay, la propuesta guardada
+  propuesta: HorarioPeriodoDTO | null = null;
   grillas: GrillaVista[] = [];
-
-  // GEN-F02: clases de la celda elegida y a dónde moverlas desde el panel
-  seleccion: ActividadDTO[] = [];
-  destinos: Record<string, { id_dia: number; bloque: number; id_sala: number | null }> = {};
 
   ngOnInit(): void {
     this.cargarCarreras();
@@ -240,17 +209,11 @@ export class HorarioGrillaPageComponent implements OnInit {
     return `Semestre ${s}`;
   }
 
-  get generada(): boolean {
-    return !!this.propuesta?.generado_en;
-  }
-
-  get cerrado(): boolean {
-    return this.propuesta?.estado === 'CERRADO';
-  }
-
-  // Solo se arrastra sobre una propuesta generada que no esté cerrada
-  get editable(): boolean {
-    return this.generada && !this.cerrado && !this.guardando;
+  // Alguna clase que se ve viene de la propuesta guardada (aún no vigente)
+  get mostrandoPropuesta(): boolean {
+    return [this.propuesta, this.propuestaOtra].some(
+      (p) => p?.mostrando === 'PROPUESTA' || p?.mostrando === 'MIXTO',
+    );
   }
 
   get salas() {
@@ -404,21 +367,11 @@ export class HorarioGrillaPageComponent implements OnInit {
     return this.semestreSeleccionado === 'TODOS';
   }
 
-  // Propuesta del semestre del año al que pertenece un nivel (impar: 1er semestre, par: 2do)
-  private propuestaDe(nivel: number): PropuestaDTO | null {
+  // Clases del semestre del año al que pertenece un nivel (impar: 1er semestre, par: 2do)
+  private horarioDe(nivel: number): HorarioPeriodoDTO | null {
     const periodo = nivel % 2 === 0 ? 2 : 1;
     if (periodo === this.periodo) return this.propuesta;
     return this.todosLosSemestres ? this.propuestaOtra : null;
-  }
-
-  private editableNivel(nivel: number): boolean {
-    const p = this.propuestaDe(nivel);
-    return !!p?.generado_en && p.estado !== 'CERRADO' && !this.guardando;
-  }
-
-  // Se puede mover una clase si la propuesta de su semestre está generada y en borrador
-  editableDe(a: ActividadDTO): boolean {
-    return this.editableNivel(a.nivel);
   }
 
   // Clases de la propuesta (propias y externas) del plan elegido; con "Todos", de ambos semestres
@@ -453,57 +406,6 @@ export class HorarioGrillaPageComponent implements OnInit {
     return this.asignaturas.filter(
       (a) => a.origen === 'PROPIA' || a.origen === 'INTERNA',
     );
-  }
-
-  // ---------- Resumen de la propuesta (GEN-F01, F03, F04) ----------
-
-  get crucesSala(): CruceSalaDTO[] {
-    return this.propuesta?.validacion.cruces_sala ?? [];
-  }
-
-  get crucesDocente(): CruceDocenteDTO[] {
-    return this.propuesta?.validacion.cruces_docente ?? [];
-  }
-
-  // Clases que quedaron dentro de un bloque protegido (por ejemplo, si se movió el protegido)
-  get crucesProtegido(): CruceProtegidoDTO[] {
-    return this.propuesta?.validacion.cruces_protegido ?? [];
-  }
-
-  get totalCruces(): number {
-    return this.crucesSala.length + this.crucesDocente.length + this.crucesProtegido.length;
-  }
-
-  get puedeCerrar(): boolean {
-    return !!this.propuesta?.validacion.puede_cerrar;
-  }
-
-  get motivoNoCerrar(): string {
-    if (!this.generada) return 'Primero genera la propuesta';
-    const pendientes = [
-      this.crucesSala.length && `${this.crucesSala.length} cruce(s) de sala`,
-      this.crucesDocente.length && `${this.crucesDocente.length} cruce(s) de docente`,
-      this.crucesProtegido.length &&
-        `${this.crucesProtegido.length} clase(s) en bloque protegido`,
-    ].filter(Boolean);
-    return pendientes.length ? `Hay ${pendientes.join(' y ')} sin resolver` : '';
-  }
-
-  // Las asignaturas sin carga docente van aparte para no tapar el resto
-  get noAsignadas(): NoAsignadaDTO[] {
-    return (this.propuesta?.no_asignadas ?? []).filter((n) => n.motivo !== 'SIN_CARGA');
-  }
-
-  get sinCarga(): NoAsignadaDTO[] {
-    return (this.propuesta?.no_asignadas ?? []).filter((n) => n.motivo === 'SIN_CARGA');
-  }
-
-  get totalPropias(): number {
-    return new Set(
-      (this.propuesta?.actividades ?? [])
-        .filter((a) => a.origen === 'INTERNA')
-        .map((a) => a.id_curso),
-    ).size;
   }
 
   // ---------- Carga de datos ----------
@@ -566,6 +468,19 @@ export class HorarioGrillaPageComponent implements OnInit {
     this.construirGrillas();
   }
 
+  // Abre la página de propuesta con la misma carrera y plan. Con un nivel elegido se abre en ese
+  // nivel; con pares, impares o todos, en el semestre del año correspondiente
+  irAPropuesta(): void {
+    const s = this.semestreSeleccionado;
+    this.router.navigate(['/horario/propuesta'], {
+      queryParams: {
+        carrera: this.carreraSeleccionada?.codigo ?? this.idCarreraSeleccionada,
+        plan: this.idPlanSeleccionado,
+        ...(typeof s === 'number' ? { semestre: s } : { periodo: this.periodo }),
+      },
+    });
+  }
+
   cargarHorarioNivel(): void {
     if (!this.idPlanSeleccionado) return;
 
@@ -575,11 +490,11 @@ export class HorarioGrillaPageComponent implements OnInit {
     forkJoin({
       asignaturas: this.horarioApi.getAsignaturas({ id_plan: this.idPlanSeleccionado }),
       propuesta: this.propuestaApi
-        .obtener(this.YEAR, this.periodo)
+        .clases(this.periodo)
         .pipe(catchError(() => of(null))),
-      // Con "Todos los semestres" también se carga la propuesta del otro semestre del año
+      // Con "Todos los semestres" también se cargan las clases del otro semestre del año
       otra: this.todosLosSemestres
-        ? this.propuestaApi.obtener(this.YEAR, 3 - this.periodo).pipe(catchError(() => of(null)))
+        ? this.propuestaApi.clases(3 - this.periodo).pipe(catchError(() => of(null)))
         : of(null),
     })
       .pipe(
@@ -624,22 +539,6 @@ export class HorarioGrillaPageComponent implements OnInit {
       });
   }
 
-  // Recarga solo la propuesta (después de mover, deshacer, generar o cerrar), sin parpadeo
-  private recargarPropuesta(): void {
-    forkJoin({
-      propuesta: this.propuestaApi.obtener(this.YEAR, this.periodo),
-      otra: this.todosLosSemestres
-        ? this.propuestaApi.obtener(this.YEAR, 3 - this.periodo).pipe(catchError(() => of(null)))
-        : of(null),
-    }).subscribe({
-      next: ({ propuesta, otra }) => {
-        this.propuesta = propuesta;
-        this.propuestaOtra = otra;
-        this.construirGrillas();
-      },
-    });
-  }
-
   get carreraSeleccionada(): CarreraDTO | undefined {
     return this.carreras.find(
       (c) =>
@@ -672,7 +571,6 @@ export class HorarioGrillaPageComponent implements OnInit {
           clave: `docente-${docente.id_usuario}`,
           titulo: `${docente.nombre} · ${this.etiquetaSemestre} · ${this.nombrePeriodo}`,
           subtitulo: 'Todas sus clases, con sala y bloque, de todas las carreras y planes',
-          editable: this.editable,
           celdas: this.celdasDe(this.clasesDeDocente(docente.id_usuario), [], 'docente'),
         },
       ];
@@ -682,7 +580,6 @@ export class HorarioGrillaPageComponent implements OnInit {
         clave: `sala-${s.id_sala}`,
         titulo: `${s.nombre} · ${this.etiquetaSemestre} · ${this.nombrePeriodo}`,
         subtitulo: 'Todas las clases de la sala, de todas las carreras y planes',
-        editable: this.editable,
         celdas: this.celdasDe(
           this.clasesEnSala(s.id_sala),
           this.reservasSala.filter((r) => r.id_sala === s.id_sala),
@@ -694,7 +591,6 @@ export class HorarioGrillaPageComponent implements OnInit {
       const plan = this.planSeleccionado?.nombre ?? '';
       this.grillas = this.nivelesVisibles.map((n) => ({
         clave: `nivel-${n}`,
-        editable: this.editableNivel(n),
         titulo: `${carrera} · Semestre ${n}`,
         subtitulo: plan,
         celdas: this.celdasDe(
@@ -704,20 +600,12 @@ export class HorarioGrillaPageComponent implements OnInit {
         ),
       }));
     }
-
-    // Mantiene marcada la selección si la clase sigue en la propuesta
-    const ids = new Set(this.seleccion.map((a) => a.id));
-    this.seleccion = [
-      ...(this.propuesta?.actividades ?? []),
-      ...(this.todosLosSemestres ? (this.propuestaOtra?.actividades ?? []) : []),
-    ].filter((a) => ids.has(a.id));
-    this.marcarSeleccion();
   }
 
   // Cruces de sala o docente en los que participa una actividad, en un bloque. El detalle (tooltip)
   // dice de qué semestre, plan y sala es cada clase, y cuáles no aparecen en la grilla que se mira
   private cruceDe(a: ActividadDTO, bloque: number, visibles: Set<string>): CruceCelda | null {
-    const v = this.propuestaDe(a.nivel)?.validacion ?? this.propuesta?.validacion;
+    const v = this.horarioDe(a.nivel)?.validacion ?? this.propuesta?.validacion;
     if (!v) return null;
     const toca = (c: { id_dia: number; bloque_inicio: number; bloque_fin: number; actividades: { id: string }[] }) =>
       c.id_dia === a.id_dia &&
@@ -887,7 +775,6 @@ export class HorarioGrillaPageComponent implements OnInit {
     if (!acts.length && protegido) {
       return { ...base, tipo: 'PROTEGIDO', etiqueta: protegido.nombre, detalle: protegido.detalle };
     }
-    const a = acts[0];
     const externa = acts.every((x) => x.origen === 'EXTERNA');
     return {
       ...base,
@@ -907,106 +794,14 @@ export class HorarioGrillaPageComponent implements OnInit {
       advertencia_choque: !!protegido,
       bloque_protegido_nombre: protegido?.nombre,
       bloque_protegido_alcance: protegido?.detalle,
-      // Con dos clases en la misma celda se mueven desde el panel, no arrastrando
-      arrastrable: acts.length === 1 && !!a,
+      // Clase de la propuesta guardada (aún no vigente): la celda lo indica
+      de_propuesta: acts.some((x) => x.estado === 'PROPUESTA'),
       cruce: cruce?.texto,
       cruceDetalle: cruce?.detalle,
     };
   }
 
-  private marcarSeleccion(): void {
-    const ids = new Set(this.seleccion.map((a) => a.id));
-    for (const g of this.grillas) {
-      for (const c of g.celdas) {
-        c.seleccionada = ((c.ref as ActividadDTO[]) ?? []).some((a) => ids.has(a.id));
-      }
-    }
-  }
-
-  // ---------- GEN-F01 / GEN-F03: generar, cerrar y reabrir ----------
-
-  // Botón "Generar horario": abre la tarjeta de la propuesta con la confirmación
-  abrirGenerar(): void {
-    this.mostrarPropuesta = true;
-    this.confirmandoGeneracion = !this.cerrado;
-  }
-
-  cancelarGenerar(): void {
-    this.confirmandoGeneracion = false;
-    this.mostrarPropuesta = false;
-  }
-
-  // Con "Todos los semestres" se elige en la tarjeta qué semestre del año se gestiona
-  cambiarPeriodoTodos(): void {
-    this.recargarPropuesta();
-    this.confirmandoGeneracion = !this.cerrado;
-  }
-
-  generar(): void {
-    this.confirmandoGeneracion = false;
-    this.generando = true;
-    this.propuestaApi.generar(this.YEAR, this.periodo).subscribe({
-      next: (r) => {
-        this.generando = false;
-        this.avisar(
-          `${r.mensaje}: ${r.resumen.cursos_completos} de ${r.resumen.cursos} cursos completos, ${r.resumen.no_asignadas} con pendientes`,
-        );
-        this.recargarPropuesta();
-      },
-      error: (err: HttpErrorResponse) => {
-        this.generando = false;
-        this.avisar(err.error?.message || 'No se pudo generar la propuesta');
-      },
-    });
-  }
-
-  cerrar(): void {
-    if (!confirm('Al cerrar el horario ya no se podrá modificar. ¿Cerrar el horario?')) {
-      return;
-    }
-    this.propuestaApi.cerrar(this.YEAR, this.periodo).subscribe({
-      next: (r) => {
-        this.avisar(r.mensaje);
-        // Al cerrar el horario, la tarjeta de la propuesta se oculta
-        this.mostrarPropuesta = false;
-        this.recargarPropuesta();
-      },
-      error: (err: HttpErrorResponse) => {
-        this.avisar(err.error?.message || 'No se pudo cerrar el horario');
-        this.recargarPropuesta();
-      },
-    });
-  }
-
-  reabrir(): void {
-    this.propuestaApi.reabrir(this.YEAR, this.periodo).subscribe({
-      next: (r) => {
-        this.avisar(r.mensaje);
-        this.recargarPropuesta();
-      },
-      error: (err: HttpErrorResponse) =>
-        this.avisar(err.error?.message || 'No se pudo reabrir el horario'),
-    });
-  }
-
-  // Lleva la grilla a la sala del cruce
-  irACruceSala(c: CruceSalaDTO): void {
-    this.verSala(c.id_sala);
-  }
-
-  // Lleva la grilla a la sala de la primera clase del cruce que esté en una sala del departamento
-  irACruceDocente(c: CruceDocenteDTO | CruceProtegidoDTO): void {
-    const ids = new Set(c.actividades.map((x) => x.id));
-    const conSala = (this.propuesta?.actividades ?? []).find(
-      (a) => ids.has(a.id) && a.id_sala != null,
-    );
-    if (conSala?.id_sala != null) {
-      this.verSala(conSala.id_sala);
-    } else {
-      this.avisar('Las clases de este cruce están en salas de otros departamentos');
-    }
-  }
-
+  // Lleva la grilla a una sala (desde la vista de salas libres)
   private verSala(id_sala: number): void {
     this.salaSeleccionada = id_sala;
     this.docenteSeleccionado = 0;
@@ -1015,119 +810,5 @@ export class HorarioGrillaPageComponent implements OnInit {
     setTimeout(() =>
       document.querySelector('.grilla-main-card')?.scrollIntoView({ behavior: 'smooth' }),
     );
-  }
-
-  // ---------- GEN-F02: mover clases ----------
-
-  // Arrastre: la clase se suelta en otro día y bloque; conserva su sala
-  onMover(m: MovimientoCelda): void {
-    const acts = (m.celda.ref as ActividadDTO[]) ?? [];
-    if (acts.length !== 1 || !this.editableDe(acts[0])) return;
-    const a = acts[0];
-    // Si se tomó la clase desde un bloque intermedio, se respeta ese desplazamiento
-    const desplazamiento = m.celda.bloque_inicio - a.bloque_inicio;
-    this.moverActividad(a, idDia(m.dia), m.bloque_inicio - desplazamiento, a.id_sala);
-  }
-
-  // Clic en una celda de clase: se abre el panel para moverla (también a otra sala)
-  onCeldaClick(c: CeldaGrilla): void {
-    const acts = (c.ref as ActividadDTO[]) ?? [];
-    if (!acts.length) return;
-    this.seleccion = acts;
-    this.destinos = {};
-    for (const a of acts) {
-      this.destinos[a.id] = { id_dia: a.id_dia, bloque: a.bloque_inicio, id_sala: a.id_sala };
-    }
-    this.marcarSeleccion();
-  }
-
-  cerrarSeleccion(): void {
-    this.seleccion = [];
-    this.marcarSeleccion();
-  }
-
-  moverDesdePanel(a: ActividadDTO): void {
-    const d = this.destinos[a.id];
-    if (!d) return;
-    this.moverActividad(a, d.id_dia, d.bloque, d.id_sala);
-  }
-
-  private moverActividad(
-    a: ActividadDTO,
-    hacia_dia: number,
-    hacia_bloque: number,
-    hacia_sala: number | null,
-  ): void {
-    const largo = a.bloque_fin - a.bloque_inicio + 1;
-    const fin = hacia_bloque + largo - 1;
-    if (hacia_bloque < 1 || fin > 12 || (hacia_bloque <= 6 && fin >= 7)) {
-      this.avisar(
-        `La clase dura ${largo} bloque(s): no cabe ahí sin cruzar la colación o pasar del bloque 12`,
-      );
-      return;
-    }
-    if (
-      hacia_dia === a.id_dia &&
-      hacia_bloque === a.bloque_inicio &&
-      hacia_sala === a.id_sala
-    ) {
-      return;
-    }
-
-    this.guardando = true;
-    this.propuestaApi
-      .mover({
-        year: this.YEAR,
-        periodo: a.nivel % 2 === 0 ? 2 : 1,
-        origen: a.origen,
-        id_curso: a.id_curso,
-        id_dia: a.id_dia,
-        bloque_inicio: a.bloque_inicio,
-        bloque_fin: a.bloque_fin,
-        id_sala: a.id_sala,
-        hacia_dia,
-        hacia_bloque,
-        hacia_sala: hacia_sala ?? undefined,
-      })
-      .subscribe({
-        next: (r) => {
-          this.guardando = false;
-          this.seleccion = [];
-          this.avisar(`${a.codigo} movida. ${this.resumenValidacion(r.validacion)}`);
-          this.recargarPropuesta();
-        },
-        error: (err: HttpErrorResponse) => {
-          this.guardando = false;
-          this.avisar(err.error?.message || 'No se pudo mover la clase');
-          this.recargarPropuesta();
-        },
-      });
-  }
-
-  deshacer(): void {
-    this.guardando = true;
-    this.propuestaApi.deshacer(this.YEAR, this.periodo).subscribe({
-      next: (r) => {
-        this.guardando = false;
-        this.avisar(`${r.mensaje}. ${this.resumenValidacion(r.validacion)}`);
-        this.recargarPropuesta();
-      },
-      error: (err: HttpErrorResponse) => {
-        this.guardando = false;
-        this.avisar(err.error?.message || 'No se pudo deshacer');
-      },
-    });
-  }
-
-  private resumenValidacion(v: ValidacionDTO): string {
-    const protegidos = v.cruces_protegido?.length ?? 0;
-    const n = v.cruces_sala.length + v.cruces_docente.length + protegidos;
-    if (n === 0) return 'Horario revalidado: sin cruces.';
-    const extra = protegidos ? `, ${protegidos} en bloque protegido` : '';
-    return `Horario revalidado: ${v.cruces_sala.length} cruce(s) de sala y ${v.cruces_docente.length} de docente${extra}.`;
-  }
-
-  private avisar(mensaje: string): void {
-    this.snack.open(mensaje, 'Cerrar', { duration: 6000 });
   }
 }
