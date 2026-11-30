@@ -20,6 +20,7 @@ import {
   CarreraDTO,
   CursoPropuestaDTO,
   DiaSemana,
+  MoverSesionPayload,
   PlanDTO,
   PropuestaHorarioDTO,
   SesionPropuestaDTO,
@@ -27,9 +28,11 @@ import {
   MOTIVO_NO_ASIGNADO_LABEL,
   ADVERTENCIA_LABEL,
 } from '../../services/horario-api.service';
+import { SalaDTO } from '../../services/salas-api.service';
 import {
   HorarioGrillaComponent,
   CeldaGrilla,
+  MovimientoCelda,
 } from '../horario-grilla/horario-grilla.component';
 import { formatoAlcanceLegible } from '../horario-grilla/horario-grilla-page.component';
 import {
@@ -52,6 +55,37 @@ interface GrupoAsignatura {
   nombre: string;
   nivel: number;
   cursos: CursoPropuestaDTO[];
+}
+
+// GEN-F02: identifica una sesión del borrador (curso + día + primer bloque + sala)
+interface RefSesion {
+  id_curso: number;
+  dia: DiaSemana;
+  bloque_inicio: number;
+  id_sala: number;
+}
+
+interface Posicion {
+  dia: DiaSemana;
+  bloque: number;
+  id_sala: number;
+}
+
+// Un movimiento hecho en la página; deshacerlo es moverlo de vuelta
+interface Movimiento {
+  id_curso: number;
+  desde: Posicion;
+  hacia: Posicion;
+}
+
+// Cruce de sala o docente de un curso, para marcar sus celdas
+interface CruceCurso {
+  id_curso: number;
+  dia: DiaSemana;
+  desde: number;
+  hasta: number;
+  texto: string;
+  detalle: string;
 }
 
 // Slot de un bloque individual antes de fusionar consecutivos
@@ -112,7 +146,7 @@ export class HorarioPropuestaComponent implements OnInit {
   // ---------- estado de carga ----------
   cargandoPropuesta = false;
   cargandoNivel = false;
-  procesando: 'generar' | 'guardar' | 'descartar' | null = null;
+  procesando: 'generar' | 'guardar' | 'descartar' | 'editar' | 'mover' | null = null;
 
   // ---------- datos ----------
   propuesta: PropuestaHorarioDTO | null = null;
@@ -121,6 +155,15 @@ export class HorarioPropuestaComponent implements OnInit {
   protegidosNivel: BloqueProtegidoDTO[] = [];
   celdas: CeldaGrilla[] = [];
   verAsignaturasSinCursos = false;
+
+  // ---------- GEN-F02: edición manual del borrador ----------
+  // Pila para deshacer: vive en la página (se pierde al recargar o cambiar de plan)
+  historial: Movimiento[] = [];
+  salas: SalaDTO[] = [];
+  // Sesión elegida con un clic, para cambiarle la sala
+  seleccion: { ref: RefSesion; curso: CursoPropuestaDTO; sesion: SesionPropuestaDTO } | null =
+    null;
+  salaElegida: number | null = null;
 
   ngOnInit(): void {
     // Desde la Grilla Semanal llegan carrera, plan y semestre (nivel)
@@ -136,6 +179,15 @@ export class HorarioPropuestaComponent implements OnInit {
       // Desde la grilla con pares, impares o todos los semestres
       this.periodoSeleccionado = periodo;
     }
+
+    // Salas para cambiar la sala de una sesión (solo salas de clases)
+    this.horarioApi.getSalas().subscribe({
+      next: (salas) =>
+        (this.salas = salas
+          .filter((s) => s.tipo === 'CLASES')
+          .sort((a, b) => a.nombre.localeCompare(b.nombre))),
+      error: () => (this.salas = []),
+    });
 
     this.horarioApi.getCarreras().subscribe({
       next: (carreras) => {
@@ -181,6 +233,35 @@ export class HorarioPropuestaComponent implements OnInit {
 
   get esBorrador(): boolean {
     return this.propuesta?.estado === 'BORRADOR';
+  }
+
+  get esPropuestaGuardada(): boolean {
+    return this.propuesta?.estado === 'PROPUESTA';
+  }
+
+  // Cruces de sala o docente: impiden guardar
+  get crucesBloqueantes(): number {
+    const v = this.propuesta?.validacion;
+    return v ? v.cruces_sala.length + v.cruces_docente.length : 0;
+  }
+
+  get crucesProtegido(): number {
+    return this.propuesta?.validacion?.cruces_protegido.length ?? 0;
+  }
+
+  get mensajesCruces(): { tipo: 'sala' | 'docente' | 'protegido'; mensaje: string }[] {
+    const v = this.propuesta?.validacion;
+    if (!v) return [];
+    return [
+      ...v.cruces_sala.map((c) => ({ tipo: 'sala' as const, mensaje: c.mensaje })),
+      ...v.cruces_docente.map((c) => ({ tipo: 'docente' as const, mensaje: c.mensaje })),
+      ...v.cruces_protegido.map((c) => ({ tipo: 'protegido' as const, mensaje: c.mensaje })),
+    ];
+  }
+
+  // Salas con su capacidad para la sesión elegida
+  get salasParaSeleccion(): SalaDTO[] {
+    return this.salas.filter((s) => s.activo || s.id_sala === this.seleccion?.ref.id_sala);
   }
 
   get niveles(): number[] {
@@ -251,6 +332,7 @@ export class HorarioPropuestaComponent implements OnInit {
       return;
     }
     this.cargandoPropuesta = true;
+    this.historial = [];
     this.horarioApi.getPropuesta(this.payload).subscribe({
       next: (p) => {
         this.cargandoPropuesta = false;
@@ -294,8 +376,14 @@ export class HorarioPropuestaComponent implements OnInit {
     });
   }
 
-  private aplicarPropuesta(p: PropuestaHorarioDTO | null): void {
+  // Tras mover solo se redibuja la grilla (el contexto del nivel no cambia)
+  private aplicarPropuesta(p: PropuestaHorarioDTO | null, recargarNivel = true): void {
     this.propuesta = p;
+    this.actualizarSeleccion();
+    if (!recargarNivel) {
+      this.construirCeldas();
+      return;
+    }
     this.verAsignaturasSinCursos = false;
     const niveles = p?.niveles ?? [];
     if (!this.nivelSeleccionado || !niveles.includes(this.nivelSeleccionado)) {
@@ -379,6 +467,173 @@ export class HorarioPropuestaComponent implements OnInit {
     );
   }
 
+  // ---------- GEN-F02: editar, mover, cambiar sala y deshacer ----------
+  editar(): void {
+    this.ejecutar('editar', this.horarioApi.editarPropuesta(this.payload), () =>
+      this.snack.open(
+        'Editando una copia de la propuesta: arrastra las clases y guarda al terminar',
+        'Cerrar',
+        { duration: 4000 },
+      ),
+    );
+  }
+
+  // Una celda soltada en otro lugar. Si la sesión quedó partida en la grilla (por un
+  // bloque protegido), se conserva el desplazamiento respecto de su primer bloque
+  onMover(m: MovimientoCelda): void {
+    const ref = m.celda.ref as RefSesion | undefined;
+    if (!ref || !this.esBorrador) return;
+    const bloque = m.bloque_inicio - (m.celda.bloque_inicio - ref.bloque_inicio);
+    this.enviarMovimiento({
+      id_curso: ref.id_curso,
+      desde: { dia: ref.dia, bloque: ref.bloque_inicio, id_sala: ref.id_sala },
+      hacia: { dia: m.dia, bloque, id_sala: ref.id_sala },
+    });
+  }
+
+  onCeldaClick(c: CeldaGrilla): void {
+    const ref = c.ref as RefSesion | undefined;
+    if (!ref || !this.esBorrador) return;
+    const mismo = this.seleccion && this.mismaSesion(this.seleccion.ref, ref);
+    if (mismo) {
+      this.cerrarSeleccion();
+      return;
+    }
+    const curso = this.propuesta?.cursos.find((x) => x.id_curso === ref.id_curso);
+    const sesion = curso?.sesiones.find(
+      (s) => s.dia === ref.dia && s.bloque_inicio === ref.bloque_inicio,
+    );
+    if (!curso || !sesion) return;
+    this.seleccion = { ref, curso, sesion };
+    this.salaElegida = ref.id_sala;
+    this.construirCeldas();
+  }
+
+  cerrarSeleccion(): void {
+    this.seleccion = null;
+    this.salaElegida = null;
+    this.construirCeldas();
+  }
+
+  cambiarSala(): void {
+    const sel = this.seleccion;
+    if (!sel || this.salaElegida == null || this.salaElegida === sel.ref.id_sala) return;
+    const desde = { dia: sel.ref.dia, bloque: sel.ref.bloque_inicio, id_sala: sel.ref.id_sala };
+    this.enviarMovimiento({
+      id_curso: sel.ref.id_curso,
+      desde,
+      hacia: { ...desde, id_sala: this.salaElegida },
+    });
+  }
+
+  deshacer(): void {
+    const ultimo = this.historial.pop();
+    if (!ultimo) return;
+    this.enviarMovimiento(
+      { id_curso: ultimo.id_curso, desde: ultimo.hacia, hacia: ultimo.desde },
+      ultimo,
+    );
+  }
+
+  // Envía un movimiento. Si `deshaciendo` viene, es el inverso de ese movimiento:
+  // no se apila, y si falla vuelve a la pila
+  private enviarMovimiento(mov: Movimiento, deshaciendo?: Movimiento): void {
+    if (!this.puedeOperar) {
+      if (deshaciendo) this.historial.push(deshaciendo);
+      return;
+    }
+    const payload: MoverSesionPayload = {
+      ...this.payload,
+      id_curso: mov.id_curso,
+      desde_dia: mov.desde.dia,
+      desde_bloque: mov.desde.bloque,
+      hacia_dia: mov.hacia.dia,
+      hacia_bloque: mov.hacia.bloque,
+      hacia_sala: mov.hacia.id_sala,
+    };
+    this.procesando = 'mover';
+    this.horarioApi.moverSesion(payload).subscribe({
+      next: (p) => {
+        this.procesando = null;
+        if (!deshaciendo) this.historial.push(mov);
+        // La sesión elegida sigue elegida en su nuevo lugar
+        if (this.seleccion && this.seleccion.ref.id_curso === mov.id_curso) {
+          this.seleccion = {
+            ...this.seleccion,
+            ref: {
+              id_curso: mov.id_curso,
+              dia: mov.hacia.dia,
+              bloque_inicio: mov.hacia.bloque,
+              id_sala: mov.hacia.id_sala,
+            },
+          };
+        }
+        this.aplicarPropuesta(p, false);
+        const avisos = p.avisos ?? [];
+        this.snack.open(
+          [deshaciendo ? 'Cambio deshecho' : 'Clase movida', ...avisos].join('. '),
+          'Cerrar',
+          { duration: avisos.length ? 6000 : 2500 },
+        );
+      },
+      error: (err) => {
+        this.procesando = null;
+        if (deshaciendo) this.historial.push(deshaciendo);
+        this.mostrarError(err, 'No se pudo mover la clase');
+      },
+    });
+  }
+
+  private mismaSesion(a: RefSesion, b: RefSesion): boolean {
+    return a.id_curso === b.id_curso && a.dia === b.dia && a.bloque_inicio === b.bloque_inicio;
+  }
+
+  // Tras recargar la propuesta, la sesión elegida se busca de nuevo (puede haber desaparecido)
+  private actualizarSeleccion(): void {
+    const sel = this.seleccion;
+    if (!sel) return;
+    const curso = this.propuesta?.cursos.find((c) => c.id_curso === sel.ref.id_curso);
+    const sesion = curso?.sesiones.find(
+      (s) => s.dia === sel.ref.dia && s.bloque_inicio === sel.ref.bloque_inicio,
+    );
+    if (!this.esBorrador || !curso || !sesion) {
+      this.seleccion = null;
+      this.salaElegida = null;
+      return;
+    }
+    this.seleccion = { ref: { ...sel.ref, id_sala: sesion.id_sala }, curso, sesion };
+    this.salaElegida = sesion.id_sala;
+  }
+
+  // Cruces de sala y docente de cada curso del plan (el id de la actividad es
+  // "INTERNA-<id_curso>-...") para marcarlos en la grilla
+  private crucesPorCurso(): CruceCurso[] {
+    const v = this.propuesta?.validacion;
+    if (!v) return [];
+    const resultado: CruceCurso[] = [];
+    const agregar = (
+      c: { id_dia: number; bloque_inicio: number; bloque_fin: number; mensaje: string; actividades: { id: string; origen: string }[] },
+      texto: string,
+    ) => {
+      const dia = DIAS[c.id_dia - 1];
+      if (!dia) return;
+      for (const a of c.actividades) {
+        if (a.origen !== 'INTERNA') continue;
+        resultado.push({
+          id_curso: Number(a.id.split('-')[1]),
+          dia,
+          desde: c.bloque_inicio,
+          hasta: c.bloque_fin,
+          texto,
+          detalle: c.mensaje,
+        });
+      }
+    };
+    v.cruces_sala.forEach((c) => agregar(c, 'Cruce de sala'));
+    v.cruces_docente.forEach((c) => agregar(c, 'Cruce de docente'));
+    return resultado;
+  }
+
   volverAGrilla(): void {
     this.router.navigate(['/horario/grilla']);
   }
@@ -394,7 +649,7 @@ export class HorarioPropuestaComponent implements OnInit {
 
   // Todas las acciones devuelven la propuesta actualizada
   private ejecutar(
-    accion: 'generar' | 'guardar' | 'descartar',
+    accion: 'generar' | 'guardar' | 'descartar' | 'editar',
     peticion$: Observable<PropuestaHorarioDTO>,
     alTerminar: (p: PropuestaHorarioDTO) => void,
   ): void {
@@ -403,6 +658,9 @@ export class HorarioPropuestaComponent implements OnInit {
     peticion$.subscribe({
       next: (p) => {
         this.procesando = null;
+        // Un borrador nuevo, guardado o descartado: ya no hay movimientos que deshacer
+        this.historial = [];
+        this.seleccion = null;
         this.aplicarPropuesta(p);
         alTerminar(p);
       },
@@ -499,12 +757,23 @@ export class HorarioPropuestaComponent implements OnInit {
       }
     }
 
-    // 3. Cursos propuestos del nivel
+    // 3. Cursos propuestos del nivel (en un borrador se pueden arrastrar)
+    const cruces = this.crucesPorCurso();
     (this.propuesta?.cursos ?? [])
       .filter((c) => c.nivel === this.nivelSeleccionado)
       .forEach((c) => {
         c.sesiones.forEach((s, si) => {
+          const ref: RefSesion = {
+            id_curso: c.id_curso,
+            dia: s.dia,
+            bloque_inicio: s.bloque_inicio,
+            id_sala: s.id_sala,
+          };
+          const elegida = !!this.seleccion && this.mismaSesion(this.seleccion.ref, ref);
           for (let b = s.bloque_inicio; b <= s.bloque_fin; b++) {
+            const cruce = cruces.find(
+              (x) => x.id_curso === c.id_curso && x.dia === s.dia && b >= x.desde && b <= x.hasta,
+            );
             ponerClase({
               dia: s.dia,
               bloque: b,
@@ -514,6 +783,11 @@ export class HorarioPropuestaComponent implements OnInit {
               sala: s.sala_nombre,
               docente: c.docentes.length ? this.nombresDocentes(c) : undefined,
               sin_docente: c.advertencias.includes('SIN_DOCENTE'),
+              arrastrable: this.esBorrador,
+              ref,
+              seleccionada: elegida,
+              cruce: cruce?.texto,
+              cruceDetalle: cruce?.detalle,
               grupoKey: `PP-${c.id_curso}-${si}`,
             });
           }
@@ -539,7 +813,8 @@ export class HorarioPropuestaComponent implements OnInit {
           delDia[j].bloque === fin + 1 &&
           mismaJornada(actual.bloque, delDia[j].bloque) &&
           delDia[j].grupoKey === actual.grupoKey &&
-          !!delDia[j].advertencia_choque === !!actual.advertencia_choque
+          !!delDia[j].advertencia_choque === !!actual.advertencia_choque &&
+          delDia[j].cruce === actual.cruce
         ) {
           fin = delDia[j].bloque;
           j++;

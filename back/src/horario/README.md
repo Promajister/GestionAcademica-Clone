@@ -130,13 +130,15 @@ Solo para el docente autenticado: el `id_usuario` se toma del JWT, nunca del bod
 Front: `/horario/mi-disponibilidad` (perfil `profesor`), reutiliza `app-horario-grilla` en modo selección. Para probarla, entrar con un docente por horas del seed (correo `@academicos.uta.cl`, clave `123456`), por ejemplo `alan.rodriguez@academicos.uta.cl`; uno de planta (ej. `misael.camus@academicos.uta.cl`) ve la pantalla como no habilitada.
 
 ### Propuesta de horario (HU "Generar propuesta de horario")
-Por **plan y período** (1 = primer semestre → niveles impares; 2 = segundo → niveles pares), sobre los cursos propios del año en curso. El algoritmo está documentado paso a paso en `propuestas/generador.ts` (función pura). Los validadores de cruces (GEN-F03/F04) están en `propuestas/validador.ts`, con pruebas en `validador.spec.ts`.
+Por **plan y período** (1 = primer semestre → niveles impares; 2 = segundo → niveles pares), sobre los cursos propios del año en curso. El algoritmo está documentado paso a paso en `propuestas/generador.ts` (función pura). Los validadores de cruces (GEN-F03/F04) están en `propuestas/validador.ts`, con pruebas en `validador.spec.ts`. Las reglas para mover a mano (GEN-F02) están en `propuestas/reglas-mover.ts`, con pruebas en `reglas-mover.spec.ts`. Cada respuesta de la propuesta trae `validacion` (cruces del plan contra el resto del período).
 
 | Método | Ruta | Notas |
 |---|---|---|
 | GET | `/horario/propuestas?id_plan=&periodo=` | Borrador del plan si existe; si no, la propuesta guardada (`estado: null` si no hay nada). Los motivos de cursos no asignados solo vienen al generar |
 | POST | `/horario/propuestas/generar` | `{ id_plan, periodo }`. Reemplaza el `BORRADOR` del plan con el resultado. Incluye `asignaturas_sin_cursos` |
-| POST | `/horario/propuestas/guardar` | `{ id_plan, periodo }`. Elimina la `PROPUESTA` anterior del plan y pasa el `BORRADOR` a `PROPUESTA`. 400 si no hay borrador |
+| POST | `/horario/propuestas/guardar` | `{ id_plan, periodo }`. Elimina la `PROPUESTA` anterior del plan y pasa el `BORRADOR` a `PROPUESTA`. 400 si no hay borrador o si tiene cruces de sala o de docente |
+| POST | `/horario/propuestas/editar` | `{ id_plan, periodo }`. GEN-F02: copia la `PROPUESTA` guardada a un `BORRADOR` (si ya hay borrador, lo devuelve). 400 si no hay propuesta |
+| PATCH | `/horario/propuestas/mover` | `{ id_plan, periodo, id_curso, desde_dia, desde_bloque, hacia_dia, hacia_bloque, hacia_sala? }`. GEN-F02: mueve una sesión completa del `BORRADOR` (o le cambia la sala). 400 con el motivo si la sala está ocupada, choca con el mismo nivel, no es un par alineado o la sala no tiene capacidad. A mano sí se permiten dos sesiones del mismo curso el mismo día. Responde la propuesta revalidada y `avisos` (docente por horas sin disponibilidad). Deshacer = mover al revés |
 | DELETE | `/horario/propuestas?id_plan=&periodo=` | Elimina el `BORRADOR` del plan; la `PROPUESTA` guardada no se toca |
 | GET | `/horario/propuestas/clases?periodo=` | Clases del período (todas las carreras y planes) para Grilla semanal y Asignaturas. Por plan: el horario `ACTIVO` si existe; si no, la `PROPUESTA` guardada. Cada clase trae su `estado`; `mostrando` resume `ACTIVO`, `PROPUESTA` o `MIXTO`. Incluye `salas` y `validacion` |
 | GET | `/horario/propuestas/validacion?periodo=&estado=` | Cruces de sala, docente y bloques protegidos de un estado del horario (por defecto `PROPUESTA`), con las externas |

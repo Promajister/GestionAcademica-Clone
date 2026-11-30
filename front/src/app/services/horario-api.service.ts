@@ -3,6 +3,7 @@ import { HttpClient, HttpHeaders, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { SalaDTO } from './salas-api.service';
+import type { ValidacionDTO } from './propuesta-api.service';
 
 export type OrigenAsignatura = 'PROPIA' | 'EXTERNA' | 'INTERNA';
 export type DiaSemana = 'LUNES' | 'MARTES' | 'MIERCOLES' | 'JUEVES' | 'VIERNES';
@@ -270,11 +271,26 @@ export interface PropuestaHorarioDTO {
   cursos: CursoPropuestaDTO[];
   resumen: ResumenPropuestaDTO;
   asignaturas_sin_cursos: AsignaturaSinCursosDTO[];
+  // Cruces del plan contra el resto del período (null si no hay nada).
+  // Los de sala y docente impiden guardar; los de bloques protegidos solo se avisan.
+  validacion: ValidacionDTO | null;
+  // GEN-F02: avisos del último movimiento (ej. docente por horas sin disponibilidad)
+  avisos?: string[];
 }
 
 export interface PlanPeriodoPayload {
   id_plan: number;
   periodo: number;
+}
+
+// GEN-F02: mover una sesión del borrador (o cambiarle la sala)
+export interface MoverSesionPayload extends PlanPeriodoPayload {
+  id_curso: number;
+  desde_dia: DiaSemana;
+  desde_bloque: number; // primer bloque de la sesión
+  hacia_dia: DiaSemana;
+  hacia_bloque: number;
+  hacia_sala?: number; // si se omite, se queda en su sala
 }
 
 export const TIPO_CURSO_LABEL: Record<TipoCurso, string> = {
@@ -533,6 +549,24 @@ export class HorarioApiService {
   guardarPropuesta(p: PlanPeriodoPayload): Observable<PropuestaHorarioDTO> {
     return this.http.post<PropuestaHorarioDTO>(
       `${this.baseUrl}/propuestas/guardar`,
+      p,
+      { headers: this.csrfHeaders() },
+    );
+  }
+
+  // GEN-F02: copia la propuesta guardada a un borrador para editarla
+  editarPropuesta(p: PlanPeriodoPayload): Observable<PropuestaHorarioDTO> {
+    return this.http.post<PropuestaHorarioDTO>(
+      `${this.baseUrl}/propuestas/editar`,
+      p,
+      { headers: this.csrfHeaders() },
+    );
+  }
+
+  // GEN-F02: mueve una sesión del borrador; responde el borrador revalidado
+  moverSesion(p: MoverSesionPayload): Observable<PropuestaHorarioDTO> {
+    return this.http.patch<PropuestaHorarioDTO>(
+      `${this.baseUrl}/propuestas/mover`,
       p,
       { headers: this.csrfHeaders() },
     );

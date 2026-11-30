@@ -83,6 +83,26 @@
           <mat-icon>{{ propuesta?.estado ? 'refresh' : 'auto_awesome' }}</mat-icon>
           {{ propuesta?.estado ? 'Regenerar' : 'Generar propuesta' }}
         </button>
+        @if (esPropuestaGuardada) {
+          <button
+            mat-stroked-button
+            [disabled]="!puedeOperar"
+            matTooltip="Crea un borrador con la propuesta guardada para mover sus clases"
+            (click)="editar()">
+            <mat-icon>edit</mat-icon>
+            Editar
+          </button>
+        }
+        @if (esBorrador) {
+          <button
+            mat-stroked-button
+            [disabled]="!puedeOperar || historial.length === 0"
+            matTooltip="Deshace el último movimiento hecho en esta página"
+            (click)="deshacer()">
+            <mat-icon>undo</mat-icon>
+            Deshacer{{ historial.length ? ' (' + historial.length + ')' : '' }}
+          </button>
+        }
         <button
           mat-stroked-button
           class="btn-descartar"
@@ -94,7 +114,8 @@
         <button
           mat-flat-button
           color="primary"
-          [disabled]="!puedeOperar || !esBorrador"
+          [disabled]="!puedeOperar || !esBorrador || crucesBloqueantes > 0"
+          [matTooltip]="crucesBloqueantes > 0 ? 'Resuelve los cruces de sala y de docente para guardar' : ''"
           (click)="confirmarGuardar()">
           <mat-icon>save</mat-icon>
           Guardar
@@ -106,6 +127,15 @@
       <div class="estado-propuesta" [class.estado-propuesta--borrador]="esBorrador">
         <mat-icon>{{ esBorrador ? 'edit_note' : 'task_alt' }}</mat-icon>
         {{ esBorrador ? 'Borrador sin guardar' : 'Propuesta guardada' }}
+        @if (procesando === 'mover') {
+          <mat-spinner diameter="14"></mat-spinner>
+        }
+      </div>
+    }
+    @if (esBorrador) {
+      <div class="hint-bloqueo">
+        <mat-icon>open_with</mat-icon>
+        Arrastra una clase a otro día o bloque para moverla, o haz clic en ella para cambiarle la sala.
       </div>
     }
   </mat-card>
@@ -130,7 +160,7 @@
           <li>Respeta la disponibilidad de los docentes y evita que un docente o una sala tengan dos cursos al mismo tiempo, también entre planes.</li>
           <li>Los cursos sin docente se programan igual y quedan marcados; si un curso no se puede ubicar, se informa el motivo.</li>
         </ul>
-        <p class="muted">El resultado queda como <strong>borrador</strong> hasta que lo guardes.</p>
+        <p class="muted">El resultado queda como <strong>borrador</strong> hasta que lo guardes. En el borrador puedes arrastrar las clases para ajustarlas a mano.</p>
       </mat-card>
     } @else if (propuesta) {
       <!-- RESUMEN DEL PLAN -->
@@ -179,6 +209,31 @@
       }
     }
 
+    <!-- CRUCES DEL PLAN (GEN-F03/F04): los de sala y docente impiden guardar -->
+    @if (propuesta?.estado && mensajesCruces.length > 0) {
+      <div class="aviso aviso--cruces" [class.aviso--bloqueante]="crucesBloqueantes > 0">
+        <mat-icon>{{ crucesBloqueantes > 0 ? 'error' : 'warning' }}</mat-icon>
+        <div class="aviso__texto">
+          @if (crucesBloqueantes > 0) {
+            Hay <strong>{{ crucesBloqueantes }}</strong> cruce(s) de sala o de docente: muévelos para poder guardar.
+          }
+          @if (crucesProtegido > 0) {
+            {{ crucesBloqueantes > 0 ? 'Además, ' : '' }}<strong>{{ crucesProtegido }}</strong> clase(s) quedan en bloques protegidos (se puede guardar igual).
+          }
+          <ul class="aviso__lista">
+            @for (c of mensajesCruces; track $index) {
+              <li>
+                <span class="cruce-tipo" [class.cruce-tipo--aviso]="c.tipo === 'protegido'">
+                  {{ c.tipo === 'sala' ? 'Sala' : c.tipo === 'docente' ? 'Docente' : 'Protegido' }}
+                </span>
+                {{ c.mensaje }}
+              </li>
+            }
+          </ul>
+        </div>
+      </div>
+    }
+
     <!-- GRILLA POR NIVEL -->
     @if (niveles.length > 0) {
       <div class="niveles-tabs">
@@ -204,10 +259,48 @@
         }
         <app-horario-grilla
           [celdas]="celdas"
+          [arrastrable]="esBorrador && !ocupado"
+          (mover)="onMover($event)"
+          (celdaClick)="onCeldaClick($event)"
           leyenda="propuesta"
           [titulo]="(propuesta?.estado ? 'Propuesta' : 'Horario fijo') + ' · Nivel ' + nivelSeleccionado"
           [subtitulo]="propuesta?.estado ? 'Cursos propuestos junto a las asignaturas externas y bloques protegidos' : 'Asignaturas externas y bloques protegidos que la generación debe respetar'">
         </app-horario-grilla>
+
+        <!-- GEN-F02: sesión elegida, para cambiarle la sala -->
+        @if (seleccion) {
+          <div class="panel-sesion">
+            <div class="panel-sesion__info">
+              <span class="codigo">{{ seleccion.curso.codigo_asignatura }}</span>
+              <span>{{ TIPO_CURSO_LABEL[seleccion.curso.tipo] }} · Grupo {{ seleccion.curso.grupo }}</span>
+              <span class="sesion">{{ formatoSesion(seleccion.sesion) }} · {{ seleccion.sesion.sala_nombre }}</span>
+              <span class="muted">{{ seleccion.curso.inscritos }} inscritos</span>
+            </div>
+            <mat-form-field appearance="outline" class="panel-sesion__sala">
+              <mat-label>Sala</mat-label>
+              <mat-select [(ngModel)]="salaElegida" [disabled]="ocupado">
+                @for (s of salasParaSeleccion; track s.id_sala) {
+                  <mat-option
+                    [value]="s.id_sala"
+                    [disabled]="seleccion.curso.inscritos > 0 && s.capacidad < seleccion.curso.inscritos">
+                    {{ s.nombre }} · {{ s.capacidad }} personas
+                  </mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+            <button
+              mat-flat-button
+              color="primary"
+              [disabled]="!puedeOperar || salaElegida === seleccion.ref.id_sala"
+              (click)="cambiarSala()">
+              <mat-icon>meeting_room</mat-icon>
+              Cambiar sala
+            </button>
+            <button mat-icon-button (click)="cerrarSeleccion()" matTooltip="Cerrar">
+              <mat-icon>close</mat-icon>
+            </button>
+          </div>
+        }
       </mat-card>
     }
 

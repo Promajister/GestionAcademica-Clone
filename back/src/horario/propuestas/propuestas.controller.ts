@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Patch,
   Post,
   Query,
   UseGuards,
@@ -10,12 +11,14 @@ import {
 import { PropuestasService } from './propuestas.service';
 import { PlanPeriodoDto } from './dto/plan-periodo.dto';
 import { PeriodoDto, ValidacionDto } from './dto/clases-periodo.dto';
+import { MoverSesionDto } from './dto/mover-sesion.dto';
 import { JwtCookieAuthGuard } from '../../auth/guards/jwt-cookie-auth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
 import { Roles } from '../../auth/decorators/roles.decorator';
 import { CsrfGuard } from '../../auth/guards/csrf.guard';
 
-// HU "Generar propuesta de horario": generar (borrador), guardar (propuesta) y descartar
+// HU "Generar propuesta de horario": generar (borrador), guardar (propuesta) y descartar.
+// GEN-F02: editar la propuesta guardada y mover sesiones del borrador a mano.
 @Controller('horario/propuestas')
 @UseGuards(JwtCookieAuthGuard, RolesGuard)
 @Roles('jefatura', 'secretaria')
@@ -54,6 +57,22 @@ export class PropuestasController {
   @UseGuards(CsrfGuard)
   guardar(@Body() dto: PlanPeriodoDto) {
     return this.service.guardar(dto);
+  }
+
+  // POST /api/horario/propuestas/editar  { id_plan, periodo }
+  // Copia la propuesta guardada a un borrador para moverla
+  @Post('editar')
+  @UseGuards(CsrfGuard)
+  editar(@Body() dto: PlanPeriodoDto) {
+    return this.service.editar(dto);
+  }
+
+  // PATCH /api/horario/propuestas/mover
+  // { id_plan, periodo, id_curso, desde_dia, desde_bloque, hacia_dia, hacia_bloque, hacia_sala? }
+  @Patch('mover')
+  @UseGuards(CsrfGuard)
+  mover(@Body() dto: MoverSesionDto) {
+    return this.service.mover(dto);
   }
 
   // DELETE /api/horario/propuestas?id_plan=2&periodo=2

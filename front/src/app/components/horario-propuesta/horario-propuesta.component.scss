@@ -525,3 +525,83 @@
   color: #5b21b6;
   white-space: nowrap;
 }
+
+// ---------- GEN-F02: edición manual ----------
+.estado-propuesta mat-spinner {
+  display: inline-block;
+  margin-left: 8px;
+  vertical-align: middle;
+}
+
+.aviso--cruces {
+  border-color: #fcd34d;
+  background: #fffbeb;
+  color: #78350f;
+
+  > mat-icon {
+    color: #d97706;
+  }
+
+  &.aviso--bloqueante {
+    border-color: #fca5a5;
+    background: #fef2f2;
+    color: #7f1d1d;
+
+    > mat-icon {
+      color: #dc2626;
+    }
+  }
+
+  .aviso__lista {
+    display: block;
+  }
+
+  .cruce-tipo {
+    display: inline-block;
+    min-width: 64px;
+    margin-right: 6px;
+    padding: 1px 6px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 600;
+    text-align: center;
+    color: #991b1b;
+    background: #fee2e2;
+
+    &.cruce-tipo--aviso {
+      color: #92400e;
+      background: #fef3c7;
+    }
+  }
+}
+
+.panel-sesion {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid #c7d2fe;
+  border-radius: 12px;
+  background: #eef2ff;
+
+  .panel-sesion__info {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    flex: 1 1 260px;
+    font-size: 13px;
+  }
+
+  .panel-sesion__sala {
+    width: 240px;
+    max-width: 100%;
+    margin-bottom: -1.25em; // sin espacio del hint de mat-form-field
+  }
+
+  button mat-icon {
+    margin-right: 4px;
+  }
+}

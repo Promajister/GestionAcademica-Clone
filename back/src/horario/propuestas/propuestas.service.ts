@@ -17,6 +17,12 @@ import {
 import { PrismaService } from 'prisma/prisma.service';
 import { PlanPeriodoDto } from './dto/plan-periodo.dto';
 import { PeriodoDto, ValidacionDto } from './dto/clases-periodo.dto';
+import { MoverSesionDto } from './dto/mover-sesion.dto';
+import {
+  OcupacionMover,
+  choqueAlMover,
+  docentesSinDisponibilidad,
+} from './reglas-mover';
 import {
   Actividad,
   BloqueActividad,
@@ -24,6 +30,9 @@ import {
   agruparActividades,
 } from './actividades';
 import {
+  CruceDocente,
+  CruceProtegido,
+  CruceSala,
   crucesConProtegidos,
   crucesDeDocente,
   crucesDeSala,
@@ -82,6 +91,18 @@ export interface PropuestaHorarioResponse {
   };
   // Advertencia de la generación: asignaturas propias del período sin cursos
   asignaturas_sin_cursos: { codigo: string; nombre: string; nivel: number }[];
+  // GEN-F03/F04 sobre el borrador o la propuesta del plan (null si no hay nada).
+  // Los cruces de sala y de docente impiden guardar; los de bloques protegidos solo se avisan.
+  validacion: ValidacionPlan | null;
+  // GEN-F02: avisos del último movimiento (ej. docente sin disponibilidad declarada)
+  avisos?: string[];
+}
+
+export interface ValidacionPlan {
+  cruces_sala: CruceSala[];
+  cruces_docente: CruceDocente[];
+  cruces_protegido: CruceProtegido[];
+  sin_cruces: boolean;
 }
 
 // ---------- Consultas reutilizadas ----------
@@ -133,6 +154,17 @@ const bloquesRequeridos = (c: CursoCargado) =>
       ? c.asignatura.tallerSemanal
       : c.asignatura.labSemanal;
 
+const DIA_LEGIBLE: Record<DiaGeneracion, string> = {
+  LUNES: 'Lunes',
+  MARTES: 'Martes',
+  MIERCOLES: 'Miércoles',
+  JUEVES: 'Jueves',
+  VIERNES: 'Viernes',
+};
+
+// Id del curso desde el id de una actividad ("INTERNA-<id_curso>-...")
+const cursoDeActividad = (id: string) => Number(id.split('-')[1]);
+
 const DIAS_ORDEN: Record<DiaGeneracion, number> = {
   LUNES: 1,
   MARTES: 2,
@@ -173,10 +205,10 @@ export class PropuestasService {
       });
       if (filas.length > 0) {
         const resultados = this.resultadosDesdeFilas(ctx, filas);
-        return this.armarRespuesta(ctx, resultados, estado, false);
+        return this.responder(ctx, resultados, estado, false);
       }
     }
-    return this.armarRespuesta(ctx, [], null, false);
+    return this.responder(ctx, [], null, false);
   }
 
   // ======================================================================
@@ -218,7 +250,7 @@ export class PropuestasService {
       throw e;
     }
 
-    return this.armarRespuesta(ctx, resultados, EstadoHorario.BORRADOR, true);
+    return this.responder(ctx, resultados, EstadoHorario.BORRADOR, true);
   }
 
   // ======================================================================
@@ -235,6 +267,15 @@ export class PropuestasService {
     if (borrador === 0) {
       throw new BadRequestException(
         'No hay un borrador para guardar. Genera una propuesta primero.',
+      );
+    }
+
+    // GEN-F02: un borrador editado a mano puede tener cruces; con cruces no se guarda
+    const v = await this.validarPlan(ctx, EstadoHorario.BORRADOR);
+    if (v.cruces_sala.length > 0 || v.cruces_docente.length > 0) {
+      throw new BadRequestException(
+        `No se puede guardar: hay ${v.cruces_sala.length} cruce(s) de sala y ` +
+          `${v.cruces_docente.length} de docente. Mueve las clases para resolverlos.`,
       );
     }
 
@@ -266,6 +307,325 @@ export class PropuestasService {
       where: { estado: EstadoHorario.BORRADOR, curso: this.filtroCursosPlan(ctx) },
     });
     return this.obtener(dto);
+  }
+
+  // ======================================================================
+  // POST /horario/propuestas/editar  { id_plan, periodo }
+  // GEN-F02: copia la propuesta guardada a un BORRADOR para moverla a mano.
+  // La propuesta no cambia hasta que se guarde el borrador.
+  // ======================================================================
+  async editar(dto: PlanPeriodoDto): Promise<PropuestaHorarioResponse> {
+    const ctx = await this.cargarContexto(dto);
+    const filtro = this.filtroCursosPlan(ctx);
+
+    // Ya hay un borrador: se sigue editando ese
+    const borrador = await this.prisma.horario.count({
+      where: { estado: EstadoHorario.BORRADOR, curso: filtro },
+    });
+    if (borrador > 0) return this.obtener(dto);
+
+    const propuesta = await this.prisma.horario.findMany({
+      where: { estado: EstadoHorario.PROPUESTA, curso: filtro },
+    });
+    if (propuesta.length === 0) {
+      throw new BadRequestException('No hay una propuesta guardada para editar.');
+    }
+
+    try {
+      await this.prisma.horario.createMany({
+        data: propuesta.map((f) => ({
+          id_curso: f.id_curso,
+          id_sala: f.id_sala,
+          id_dia: f.id_dia,
+          id_bloque: f.id_bloque,
+          estado: EstadoHorario.BORRADOR,
+        })),
+      });
+    } catch (e) {
+      this.relanzarSiChoque(e);
+      throw e;
+    }
+    return this.obtener(dto);
+  }
+
+  // ======================================================================
+  // PATCH /horario/propuestas/mover
+  // GEN-F02: mueve una sesión del BORRADOR a otro día/bloque o le cambia la sala.
+  //   1. Ubica la sesión: bloques seguidos del curso ese día, desde `desde_bloque`
+  //   2. Arma el destino (mismo largo, misma sala si no se indica otra)
+  //   3. Rechaza según reglas-mover.ts (sala ocupada, mismo nivel, par no alineado...).
+  //      Dos sesiones del mismo curso el mismo día sí se permiten a mano
+  //   4. Reemplaza las filas en una transacción
+  //   5. Devuelve el borrador revalidado y los avisos (docente sin disponibilidad)
+  // Deshacer es la misma operación al revés (la pila vive en la página).
+  // ======================================================================
+  async mover(dto: MoverSesionDto): Promise<PropuestaHorarioResponse> {
+    const ctx = await this.cargarContexto(dto);
+    const curso = ctx.cursos.find((c) => c.id_curso === Number(dto.id_curso));
+    if (!curso) {
+      throw new NotFoundException('El curso no pertenece a este plan y período');
+    }
+    const idDesde = ctx.idPorDia.get(dto.desde_dia)!;
+    const idHacia = ctx.idPorDia.get(dto.hacia_dia)!;
+
+    // 1. La sesión en el borrador
+    const filasCurso = await this.prisma.horario.findMany({
+      where: { estado: EstadoHorario.BORRADOR, id_curso: curso.id_curso },
+      orderBy: { id_bloque: 'asc' },
+    });
+    if (filasCurso.length === 0) {
+      const hayBorrador = await this.prisma.horario.count({
+        where: { estado: EstadoHorario.BORRADOR, curso: this.filtroCursosPlan(ctx) },
+      });
+      throw new BadRequestException(
+        hayBorrador
+          ? 'Ese curso no tiene horario en el borrador'
+          : 'Solo se mueve un borrador: genera una propuesta o edita la guardada',
+      );
+    }
+    const delDia = filasCurso.filter((f) => f.id_dia === idDesde);
+    const primera = delDia.find((f) => f.id_bloque === Number(dto.desde_bloque));
+    if (!primera) {
+      throw new NotFoundException('La sesión ya no está en ese lugar. Recarga la propuesta.');
+    }
+    const sesion = [primera];
+    for (const f of delDia) {
+      const ultima = sesion[sesion.length - 1];
+      if (
+        f.id_bloque === ultima.id_bloque + 1 &&
+        f.id_sala === primera.id_sala &&
+        Math.ceil(f.id_bloque / 2) === Math.ceil(primera.id_bloque / 2)
+      ) {
+        sesion.push(f);
+      }
+    }
+
+    // 2. El destino
+    const idSala = dto.hacia_sala != null ? Number(dto.hacia_sala) : primera.id_sala;
+    const bloques = sesion.map((_, i) => Number(dto.hacia_bloque) + i);
+    if (
+      idHacia === idDesde &&
+      bloques[0] === primera.id_bloque &&
+      idSala === primera.id_sala
+    ) {
+      throw new BadRequestException('La sesión ya está en ese lugar');
+    }
+    const sala = await this.prisma.sala.findUnique({ where: { id_sala: idSala } });
+    if (!sala || !sala.activo || sala.tipo !== TipoSala.CLASES) {
+      throw new BadRequestException('La sala elegida no está disponible para clases');
+    }
+
+    // 3. Reglas
+    const propias = new Set(sesion.map((f) => `${f.id_dia}|${f.id_bloque}`));
+    const ocupacion = (await this.ocupacionParaMover(ctx)).filter(
+      (o) =>
+        !(
+          o.origen === 'INTERNA' &&
+          o.id_curso === curso.id_curso &&
+          propias.has(`${o.id_dia}|${o.id_bloque}`)
+        ),
+    );
+    const destino = {
+      id_dia: idHacia,
+      dia: DIA_LEGIBLE[dto.hacia_dia],
+      bloques,
+      id_sala: sala.id_sala,
+      sala: sala.nombre,
+      capacidad: sala.capacidad,
+    };
+    const motivo = choqueAlMover(
+      {
+        id_curso: curso.id_curso,
+        id_plan: ctx.idPlan,
+        nivel: curso.malla!.semestre,
+        codigo: curso.codigo_asignatura,
+        grupo: curso.grupo,
+        inscritos: curso.inscritos,
+      },
+      destino,
+      ocupacion,
+    );
+    if (motivo) throw new BadRequestException(motivo);
+
+    // 4. Reemplazo de las filas
+    try {
+      await this.prisma.$transaction([
+        this.prisma.horario.deleteMany({
+          where: {
+            estado: EstadoHorario.BORRADOR,
+            id_curso: curso.id_curso,
+            id_dia: idDesde,
+            id_bloque: { in: sesion.map((f) => f.id_bloque) },
+          },
+        }),
+        this.prisma.horario.createMany({
+          data: bloques.map((b) => ({
+            id_curso: curso.id_curso,
+            id_sala: sala.id_sala,
+            id_dia: idHacia,
+            id_bloque: b,
+            estado: EstadoHorario.BORRADOR,
+          })),
+        }),
+      ]);
+    } catch (e) {
+      this.relanzarSiChoque(e);
+      throw e;
+    }
+
+    // 5. Avisos: docentes por horas fuera de su disponibilidad declarada
+    const ids = curso.cargaDocentes.map((cd) => cd.id_usuario);
+    const disp = ids.length
+      ? await this.prisma.disponibilidad.findMany({ where: { id_usuario: { in: ids } } })
+      : [];
+    const avisos = docentesSinDisponibilidad(
+      curso.cargaDocentes.map((cd) => ({
+        nombre: cd.profesor.usuario.nombre,
+        contrato: cd.profesor.contrato,
+        disponibilidad: new Set(
+          disp
+            .filter((d) => d.id_usuario === cd.id_usuario)
+            .map((d) => `${d.id_dia}|${d.id_bloque}`),
+        ),
+      })),
+      destino,
+    );
+
+    return { ...(await this.obtener(dto)), avisos };
+  }
+
+  // Todo lo que ocupa un bloque al mover dentro del borrador del plan:
+  // el propio borrador, otros planes (cualquier estado), externas y reservas de sala.
+  // La propuesta/vigente del mismo plan no cuenta: el borrador la reemplaza.
+  private async ocupacionParaMover(ctx: Contexto): Promise<OcupacionMover[]> {
+    const [propios, otros, externos, reservas] = await Promise.all([
+      this.prisma.horario.findMany({
+        where: { estado: EstadoHorario.BORRADOR, curso: this.filtroCursosPlan(ctx) },
+        include: { sala: true, curso: { include: { asignatura: true, malla: true } } },
+      }),
+      this.prisma.horario.findMany({
+        where: {
+          curso: {
+            year: ctx.year,
+            semestre: ctx.periodo,
+            NOT: { malla: { id_plan: ctx.idPlan } },
+          },
+        },
+        include: { sala: true, curso: { include: { asignatura: true, malla: true } } },
+      }),
+      this.prisma.horarioExterno.findMany({
+        where: { curso: { year: ctx.year, semestre: ctx.periodo } },
+        include: { sala: true, curso: { include: { asignatura: true, malla: true } } },
+      }),
+      this.prisma.bloqueProtegido.findMany({
+        where: { alcance: AlcanceBloqueProtegido.SALA, id_sala: { not: null } },
+        include: { sala: true },
+      }),
+    ]);
+
+    const deFila = (
+      origen: 'INTERNA' | 'EXTERNA',
+      f: (typeof propios)[number] | (typeof externos)[number],
+    ): OcupacionMover => ({
+      origen,
+      id_curso: f.id_curso,
+      id_plan: f.curso.malla?.id_plan ?? null,
+      nivel: f.curso.malla?.semestre ?? null,
+      codigo: f.curso.codigo_asignatura,
+      grupo: f.curso.grupo,
+      nombre: f.curso.asignatura.nombre,
+      id_dia: f.id_dia,
+      id_bloque: f.id_bloque,
+      id_sala: f.id_sala,
+      sala: f.sala?.nombre ?? null,
+    });
+
+    return [
+      ...propios.map((f) => deFila('INTERNA', f)),
+      ...otros.map((f) => deFila('INTERNA', f)),
+      ...externos.map((f) => deFila('EXTERNA', f)),
+      ...reservas.map((r) => ({
+        origen: 'RESERVA' as const,
+        id_curso: null,
+        id_plan: null,
+        nivel: null,
+        codigo: '',
+        grupo: '',
+        nombre: r.nombre,
+        id_dia: r.id_dia,
+        id_bloque: r.id_bloque,
+        id_sala: r.id_sala,
+        sala: r.sala?.nombre ?? null,
+      })),
+    ];
+  }
+
+  // Cruces de un estado del plan (borrador o propuesta) contra el resto del período:
+  // otros planes (cualquier estado) y asignaturas externas. Solo se informan los cruces
+  // en que participa algún curso del plan.
+  private async validarPlan(
+    ctx: Contexto,
+    estado: EstadoHorario,
+  ): Promise<ValidacionPlan> {
+    const [filas, externos, protegidos] = await Promise.all([
+      this.filasDelPeriodo(ctx.year, ctx.periodo, [
+        EstadoHorario.ACTIVO,
+        EstadoHorario.PROPUESTA,
+        EstadoHorario.BORRADOR,
+      ]),
+      this.bloquesExternos(ctx.year, ctx.periodo),
+      this.protegidosEntrada(),
+    ]);
+    const cursosPlan = new Set(ctx.cursos.map((c) => c.id_curso));
+    const delPlan = filas.filter((f) => cursosPlan.has(f.id_curso));
+    const propias = delPlan.filter((f) => f.estado === estado);
+
+    // Otros planes: una fila por curso, día y bloque aunque esté en varios estados
+    const vistos = new Set<string>();
+    const otras = filas.filter((f) => {
+      if (cursosPlan.has(f.id_curso)) return false;
+      const k = `${f.id_curso}|${f.id_dia}|${f.id_bloque}`;
+      if (vistos.has(k)) return false;
+      vistos.add(k);
+      return true;
+    });
+
+    const actividades = agruparActividades([
+      ...this.bloquesPropios([...propias, ...otras]),
+      ...externos,
+    ]);
+    const tocaPlan = (c: { actividades: { id: string; origen: string }[] }) =>
+      c.actividades.some(
+        (a) => a.origen === 'INTERNA' && cursosPlan.has(cursoDeActividad(a.id)),
+      );
+
+    const cruces_sala = crucesDeSala(actividades).filter(tocaPlan);
+    const cruces_docente = crucesDeDocente(actividades).filter(tocaPlan);
+    const cruces_protegido = crucesConProtegidos(
+      actividades.filter((a) => a.origen === 'INTERNA' && cursosPlan.has(a.id_curso)),
+      protegidos,
+    );
+    return {
+      cruces_sala,
+      cruces_docente,
+      cruces_protegido,
+      sin_cruces:
+        cruces_sala.length === 0 &&
+        cruces_docente.length === 0 &&
+        cruces_protegido.length === 0,
+    };
+  }
+
+  // Respuesta con la validación del estado que se muestra
+  private async responder(
+    ctx: Contexto,
+    resultados: ResultadoCurso[],
+    estado: EstadoHorario | null,
+    conMotivos: boolean,
+  ): Promise<PropuestaHorarioResponse> {
+    const respuesta = this.armarRespuesta(ctx, resultados, estado, conMotivos);
+    respuesta.validacion = estado ? await this.validarPlan(ctx, estado) : null;
+    return respuesta;
   }
 
   // ======================================================================
@@ -334,8 +694,8 @@ export class PropuestasService {
   // GET /horario/propuestas/validacion?periodo=&estado=
   // GEN-F03/F04: cruces de sala, de docente y con bloques protegidos sobre
   // un estado del horario del período (por defecto la PROPUESTA guardada),
-  // junto con las asignaturas externas. Queda para cuando vuelva la edición
-  // manual (GEN-F02), donde los cruces sí pueden aparecer.
+  // junto con las asignaturas externas, de todos los planes. La página de
+  // propuesta usa la validación por plan que viene en cada respuesta (`validarPlan`).
   // ======================================================================
   async validacion(dto: ValidacionDto) {
     const year = this.yearPlanificacion();
@@ -836,6 +1196,7 @@ export class PropuestasService {
           .length,
       },
       asignaturas_sin_cursos: estado === null ? [] : ctx.asignaturasSinCursos,
+      validacion: null,
     };
   }
 
