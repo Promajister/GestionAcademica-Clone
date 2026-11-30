@@ -41,16 +41,21 @@
  *      Si el curso tiene varios docentes, todos deben estar disponibles.
  *  R7. Curso sin docente: se programa como si el docente estuviera siempre
  *      disponible y se marca con la advertencia SIN_DOCENTE (no detiene nada).
+ *  R8. Prioridad vespertina: un curso con algún docente por HORAS disponible en
+ *      el par B11-B12 (17:55-19:25) algún día se procesa antes que los demás y
+ *      busca primero B11-B12; si ahí no cabe, sigue con los otros pares.
  *
  * Estrategia greedy
  * -------------------
  *  Paso 1. Copiar las ocupaciones de entrada (no se muta la entrada).
  *  Paso 2. Dividir los bloques de cada curso en sesiones (R1).
- *  Paso 3. Ordenar los cursos del más restringido al menos restringido, para
- *          que los difíciles elijan primero.
+ *  Paso 3. Ordenar los cursos: primero los de prioridad vespertina (R8); luego,
+ *          del más restringido al menos restringido, para que los difíciles
+ *          elijan primero.
  *  Paso 4. Para cada sesión de cada curso, recorrer los candidatos (día, par)
- *          ordenados por los días menos cargados del nivel, y quedarse con el
- *          primero que pase los filtros, en este orden:
+ *          ordenados por los días menos cargados del nivel (los de R8 prueban
+ *          antes B11-B12 en todos los días), y quedarse con el primero que pase
+ *          los filtros, en este orden:
  *            4a. bloques libres en el nivel (R3)
  *            4b. disponibilidad del docente (R6)
  *            4c. docente libre (R5)
@@ -87,6 +92,9 @@ export const PARES_DE_BLOQUES: readonly [number, number][] = [
   [9, 10],
   [11, 12],
 ];
+
+// Par vespertino que se prioriza para los docentes por horas (R8)
+export const PAR_VESPERTINO: readonly [number, number] = [11, 12];
 
 export type TipoCursoGen = 'CATEDRA' | 'TALLER' | 'LABORATORIO';
 export type ContratoGen = 'PLANTA' | 'HORAS';
@@ -250,20 +258,40 @@ export function generarHorario(entrada: EntradaGenerador): ResultadoCurso[] {
     return n;
   };
 
-  // ---- Paso 3: ordenar cursos del más restringido al menos ----------------
-  //  1° menos bloques disponibles de su(s) docente(s) (sin docente = todos)
-  //  2° más bloques requeridos
-  //  3° más inscritos (necesita salas más grandes, que son menos)
-  //  4° id_curso, para que el resultado sea siempre el mismo
-  const TOTAL = DIAS_GENERACION.length * PARES_DE_BLOQUES.length * 2;
-  const holgura = (c: CursoAGenerar) => {
-    const ds = c.docentes
+  const docentesDe = (c: CursoAGenerar) =>
+    c.docentes
       .map((id) => docentes.get(id))
       .filter((d): d is DocenteGen => !!d);
+
+  // R8: algún docente por horas puede dictar B11-B12 completo algún día
+  const [v1, v2] = PAR_VESPERTINO;
+  const prioridadVespertina = (c: CursoAGenerar) =>
+    docentesDe(c).some(
+      (d) =>
+        d.contrato === 'HORAS' &&
+        DIAS_GENERACION.some(
+          (dia) => docenteDisponible(d, dia, v1) && docenteDisponible(d, dia, v2),
+        ),
+    );
+
+  // ---- Paso 3: ordenar cursos ---------------------------------------------
+  //  1° prioridad vespertina (R8) primero
+  //  2° menos bloques disponibles de su(s) docente(s) (sin docente = todos)
+  //  3° más bloques requeridos
+  //  4° más inscritos (necesita salas más grandes, que son menos)
+  //  5° id_curso, para que el resultado sea siempre el mismo
+  const TOTAL = DIAS_GENERACION.length * PARES_DE_BLOQUES.length * 2;
+  const holgura = (c: CursoAGenerar) => {
+    const ds = docentesDe(c);
     return ds.length ? Math.min(...ds.map(bloquesDisponiblesDocente)) : TOTAL;
   };
+  const vespertinos = new Set(
+    entrada.cursos.filter(prioridadVespertina).map((c) => c.id_curso),
+  );
+  const prio = (c: CursoAGenerar) => (vespertinos.has(c.id_curso) ? 0 : 1);
   const ordenados = [...entrada.cursos].sort(
     (a, b) =>
+      prio(a) - prio(b) ||
       holgura(a) - holgura(b) ||
       b.bloques_requeridos - a.bloques_requeridos ||
       b.inscritos - a.inscritos ||
@@ -273,9 +301,7 @@ export function generarHorario(entrada: EntradaGenerador): ResultadoCurso[] {
   const resultados = new Map<number, ResultadoCurso>();
 
   for (const curso of ordenados) {
-    const docentesCurso = curso.docentes
-      .map((id) => docentes.get(id))
-      .filter((d): d is DocenteGen => !!d);
+    const docentesCurso = docentesDe(curso);
     const nivelSet = ocupadoNivel(curso.nivel);
     const validarCapacidad = curso.inscritos > 0;
 
@@ -303,71 +329,83 @@ export function generarHorario(entrada: EntradaGenerador): ResultadoCurso[] {
         .sort((x, y) => x.carga - y.carga || x.i - y.i)
         .map((x) => x.d);
 
+      // Candidatos (día, par) en orden. Con R8, primero B11-B12 de cada día.
+      const candidatos: { dia: DiaGeneracion; par: readonly [number, number] }[] = [];
+      if (vespertinos.has(curso.id_curso)) {
+        for (const dia of dias) candidatos.push({ dia, par: PAR_VESPERTINO });
+      }
+      for (const dia of dias) {
+        for (const par of PARES_DE_BLOQUES) {
+          const repetido =
+            vespertinos.has(curso.id_curso) &&
+            par[0] === PAR_VESPERTINO[0] &&
+            par[1] === PAR_VESPERTINO[1];
+          if (!repetido) candidatos.push({ dia, par });
+        }
+      }
+
       let elegida: SesionGenerada | null = null;
       let mejorEtapa: Etapa = Etapa.NIVEL_OCUPADO;
 
-      for (const dia of dias) {
-        for (const [b1, b2] of PARES_DE_BLOQUES) {
-          const bloques = largo === 2 ? [b1, b2] : [b1];
+      for (const { dia, par: [b1, b2] } of candidatos) {
+        const bloques = largo === 2 ? [b1, b2] : [b1];
 
-          // 4a. Bloques libres en el nivel (R3)
-          if (bloques.some((b) => nivelSet.has(claveBloque(dia, b)))) continue;
+        // 4a. Bloques libres en el nivel (R3)
+        if (bloques.some((b) => nivelSet.has(claveBloque(dia, b)))) continue;
 
-          // 4b. Disponibilidad de todos los docentes (R6). Sin docente pasa (R7).
-          if (
-            docentesCurso.some((d) =>
-              bloques.some((b) => !docenteDisponible(d, dia, b)),
-            )
-          ) {
-            mejorEtapa = Math.max(mejorEtapa, Etapa.DOCENTE_NO_DISPONIBLE);
-            continue;
-          }
-
-          // 4c. Docentes libres en esos bloques (R5)
-          if (
-            docentesCurso.some((d) =>
-              bloques.some((b) =>
-                docentesOcupados.has(claveDocente(d.id_usuario, dia, b)),
-              ),
-            )
-          ) {
-            mejorEtapa = Math.max(mejorEtapa, Etapa.DOCENTE_OCUPADO);
-            continue;
-          }
-
-          // 4d. Sala libre y con capacidad (R4)
-          const sala = salas.find(
-            (s) =>
-              (!validarCapacidad || s.capacidad >= curso.inscritos) &&
-              bloques.every(
-                (b) => !salasOcupadas.has(claveSala(s.id_sala, dia, b)),
-              ),
-          );
-          if (!sala) {
-            mejorEtapa = Math.max(mejorEtapa, Etapa.SIN_SALA);
-            continue;
-          }
-
-          elegida = {
-            dia,
-            bloque_inicio: bloques[0],
-            bloque_fin: bloques[bloques.length - 1],
-            id_sala: sala.id_sala,
-            sala_nombre: sala.nombre,
-          };
-
-          // ---- Paso 5: registrar ocupación --------------------------------
-          for (const b of bloques) {
-            nivelSet.add(claveBloque(dia, b));
-            salasOcupadas.add(claveSala(sala.id_sala, dia, b));
-            for (const d of docentesCurso) {
-              docentesOcupados.add(claveDocente(d.id_usuario, dia, b));
-            }
-          }
-          diasUsados.add(dia);
-          break;
+        // 4b. Disponibilidad de todos los docentes (R6). Sin docente pasa (R7).
+        if (
+          docentesCurso.some((d) =>
+            bloques.some((b) => !docenteDisponible(d, dia, b)),
+          )
+        ) {
+          mejorEtapa = Math.max(mejorEtapa, Etapa.DOCENTE_NO_DISPONIBLE);
+          continue;
         }
-        if (elegida) break;
+
+        // 4c. Docentes libres en esos bloques (R5)
+        if (
+          docentesCurso.some((d) =>
+            bloques.some((b) =>
+              docentesOcupados.has(claveDocente(d.id_usuario, dia, b)),
+            ),
+          )
+        ) {
+          mejorEtapa = Math.max(mejorEtapa, Etapa.DOCENTE_OCUPADO);
+          continue;
+        }
+
+        // 4d. Sala libre y con capacidad (R4)
+        const sala = salas.find(
+          (s) =>
+            (!validarCapacidad || s.capacidad >= curso.inscritos) &&
+            bloques.every(
+              (b) => !salasOcupadas.has(claveSala(s.id_sala, dia, b)),
+            ),
+        );
+        if (!sala) {
+          mejorEtapa = Math.max(mejorEtapa, Etapa.SIN_SALA);
+          continue;
+        }
+
+        elegida = {
+          dia,
+          bloque_inicio: bloques[0],
+          bloque_fin: bloques[bloques.length - 1],
+          id_sala: sala.id_sala,
+          sala_nombre: sala.nombre,
+        };
+
+        // ---- Paso 5: registrar ocupación --------------------------------
+        for (const b of bloques) {
+          nivelSet.add(claveBloque(dia, b));
+          salasOcupadas.add(claveSala(sala.id_sala, dia, b));
+          for (const d of docentesCurso) {
+            docentesOcupados.add(claveDocente(d.id_usuario, dia, b));
+          }
+        }
+        diasUsados.add(dia);
+        break;
       }
 
       if (elegida) {
