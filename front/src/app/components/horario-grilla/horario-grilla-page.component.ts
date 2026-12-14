@@ -13,6 +13,8 @@ import { MatAutocompleteModule } from '@angular/material/autocomplete';
 import { MatInputModule } from '@angular/material/input';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
+import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
+import { HttpErrorResponse } from '@angular/common/http';
 import { forkJoin, of } from 'rxjs';
 import { catchError, map, switchMap } from 'rxjs/operators';
 import {
@@ -33,6 +35,7 @@ import {
 import {
   HorarioGrillaComponent,
   CeldaGrilla,
+  MovimientoCelda,
 } from './horario-grilla.component';
 
 export function formatoAlcanceLegible(bp: BloqueProtegidoDTO): string {
@@ -110,6 +113,7 @@ interface GrillaVista {
     MatInputModule,
     MatButtonToggleModule,
     MatSlideToggleModule,
+    MatSnackBarModule,
     HorarioGrillaComponent,
   ],
 })
@@ -117,6 +121,10 @@ export class HorarioGrillaPageComponent implements OnInit {
   private horarioApi = inject(HorarioApiService);
   private router = inject(Router);
   private propuestaApi = inject(PropuestaApiService);
+  private snack = inject(MatSnackBar);
+
+  // GEN-F02: mientras se guarda un arrastre no se puede arrastrar otra clase
+  moviendo = false;
 
   carreras: CarreraDTO[] = [];
   planesDisponibles: PlanDTO[] = [];
@@ -796,9 +804,64 @@ export class HorarioGrillaPageComponent implements OnInit {
       bloque_protegido_alcance: protegido?.detalle,
       // Clase de la propuesta guardada (aún no vigente): la celda lo indica
       de_propuesta: acts.some((x) => x.estado === 'PROPUESTA'),
+      // GEN-F02: se arrastran las clases propias de la propuesta guardada (no las vigentes ni
+      // las externas), de a una sesión: el servidor mueve pares de bloques
+      arrastrable: acts.length === 1 && this.esSesionMovible(acts[0]),
       cruce: cruce?.texto,
       cruceDetalle: cruce?.detalle,
     };
+  }
+
+  // ---------- GEN-F02: arrastrar clases de la propuesta guardada ----------
+
+  private esSesionMovible(a: ActividadDTO): boolean {
+    return (
+      a.origen === 'INTERNA' &&
+      a.estado === 'PROPUESTA' &&
+      a.id_plan != null &&
+      Math.ceil(a.bloque_inicio / 2) === Math.ceil(a.bloque_fin / 2)
+    );
+  }
+
+  // Una clase soltada en otro día o bloque: se mueve en la propuesta guardada de su plan.
+  // Si la celda muestra solo parte de la clase, se conserva el desplazamiento desde su inicio
+  onMover(m: MovimientoCelda): void {
+    const a = ((m.celda.ref as ActividadDTO[]) ?? [])[0];
+    if (!a || !this.esSesionMovible(a) || this.moviendo) return;
+    const bloque = m.bloque_inicio - (m.celda.bloque_inicio - a.bloque_inicio);
+    if (m.dia === DIAS[a.id_dia - 1] && bloque === a.bloque_inicio) return;
+
+    this.moviendo = true;
+    this.horarioApi
+      .moverSesion({
+        id_plan: a.id_plan!,
+        periodo: a.nivel % 2 === 0 ? 2 : 1,
+        id_curso: a.id_curso,
+        desde_dia: DIAS[a.id_dia - 1],
+        desde_bloque: a.bloque_inicio,
+        hacia_dia: m.dia,
+        hacia_bloque: bloque,
+        estado: 'PROPUESTA',
+      })
+      .subscribe({
+        next: (r) => {
+          this.moviendo = false;
+          const avisos = r.avisos ?? [];
+          this.snack.open([`${a.codigo} movida`, ...avisos].join('. '), 'Cerrar', {
+            duration: avisos.length ? 6000 : 2500,
+          });
+          this.cargarHorarioNivel();
+        },
+        error: (err: HttpErrorResponse) => {
+          this.moviendo = false;
+          const msg = err.error?.message;
+          this.snack.open(
+            Array.isArray(msg) ? msg.join('. ') : msg || 'No se pudo mover la clase',
+            'Cerrar',
+            { duration: 6000 },
+          );
+        },
+      });
   }
 
   // Lleva la grilla a una sala (desde la vista de salas libres)

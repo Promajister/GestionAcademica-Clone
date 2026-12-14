@@ -277,6 +277,8 @@
       <mat-card class="elev grilla-main-card">
         <app-horario-grilla
           [celdas]="g.celdas"
+          [arrastrable]="!moviendo"
+          (mover)="onMover($event)"
           [titulo]="g.titulo"
           [subtitulo]="g.subtitulo">
         </app-horario-grilla>

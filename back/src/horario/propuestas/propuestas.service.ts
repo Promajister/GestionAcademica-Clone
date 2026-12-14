@@ -358,6 +358,8 @@ export class PropuestasService {
   //   4. Reemplaza las filas en una transacción
   //   5. Devuelve el borrador revalidado y los avisos (docente sin disponibilidad)
   // Deshacer es la misma operación al revés (la pila vive en la página).
+  // Con `estado: 'PROPUESTA'` se mueve directo la propuesta guardada (arrastre desde
+  // Grilla semanal), salvo que el plan tenga un borrador abierto en la pantalla Propuesta.
   // ======================================================================
   async mover(dto: MoverSesionDto): Promise<PropuestaHorarioResponse> {
     const ctx = await this.cargarContexto(dto);
@@ -367,13 +369,30 @@ export class PropuestasService {
     }
     const idDesde = ctx.idPorDia.get(dto.desde_dia)!;
     const idHacia = ctx.idPorDia.get(dto.hacia_dia)!;
+    const estado =
+      dto.estado === 'PROPUESTA' ? EstadoHorario.PROPUESTA : EstadoHorario.BORRADOR;
 
-    // 1. La sesión en el borrador
+    // Un borrador abierto reemplazará la propuesta al guardarse: no se mueve por debajo
+    if (estado === EstadoHorario.PROPUESTA) {
+      const hayBorrador = await this.prisma.horario.count({
+        where: { estado: EstadoHorario.BORRADOR, curso: this.filtroCursosPlan(ctx) },
+      });
+      if (hayBorrador) {
+        throw new BadRequestException(
+          'Este plan tiene un borrador sin guardar en Propuesta de horario: guárdalo o descártalo antes de mover clases desde la grilla',
+        );
+      }
+    }
+
+    // 1. La sesión en el horario que se mueve
     const filasCurso = await this.prisma.horario.findMany({
-      where: { estado: EstadoHorario.BORRADOR, id_curso: curso.id_curso },
+      where: { estado, id_curso: curso.id_curso },
       orderBy: { id_bloque: 'asc' },
     });
     if (filasCurso.length === 0) {
+      if (estado === EstadoHorario.PROPUESTA) {
+        throw new BadRequestException('Ese curso no tiene horario en la propuesta guardada');
+      }
       const hayBorrador = await this.prisma.horario.count({
         where: { estado: EstadoHorario.BORRADOR, curso: this.filtroCursosPlan(ctx) },
       });
@@ -417,7 +436,7 @@ export class PropuestasService {
 
     // 3. Reglas
     const propias = new Set(sesion.map((f) => `${f.id_dia}|${f.id_bloque}`));
-    const ocupacion = (await this.ocupacionParaMover(ctx)).filter(
+    const ocupacion = (await this.ocupacionParaMover(ctx, estado)).filter(
       (o) =>
         !(
           o.origen === 'INTERNA' &&
@@ -452,7 +471,7 @@ export class PropuestasService {
       await this.prisma.$transaction([
         this.prisma.horario.deleteMany({
           where: {
-            estado: EstadoHorario.BORRADOR,
+            estado,
             id_curso: curso.id_curso,
             id_dia: idDesde,
             id_bloque: { in: sesion.map((f) => f.id_bloque) },
@@ -464,7 +483,7 @@ export class PropuestasService {
             id_sala: sala.id_sala,
             id_dia: idHacia,
             id_bloque: b,
-            estado: EstadoHorario.BORRADOR,
+            estado,
           })),
         }),
       ]);
@@ -494,13 +513,16 @@ export class PropuestasService {
     return { ...(await this.obtener(dto)), avisos };
   }
 
-  // Todo lo que ocupa un bloque al mover dentro del borrador del plan:
-  // el propio borrador, otros planes (cualquier estado), externas y reservas de sala.
-  // La propuesta/vigente del mismo plan no cuenta: el borrador la reemplaza.
-  private async ocupacionParaMover(ctx: Contexto): Promise<OcupacionMover[]> {
+  // Todo lo que ocupa un bloque al mover dentro del horario del plan que se edita
+  // (borrador o propuesta guardada): ese mismo horario, otros planes (cualquier estado),
+  // externas y reservas de sala. Los demás estados del mismo plan no cuentan.
+  private async ocupacionParaMover(
+    ctx: Contexto,
+    estado: EstadoHorario = EstadoHorario.BORRADOR,
+  ): Promise<OcupacionMover[]> {
     const [propios, otros, externos, reservas] = await Promise.all([
       this.prisma.horario.findMany({
-        where: { estado: EstadoHorario.BORRADOR, curso: this.filtroCursosPlan(ctx) },
+        where: { estado, curso: this.filtroCursosPlan(ctx) },
         include: { sala: true, curso: { include: { asignatura: true, malla: true } } },
       }),
       this.prisma.horario.findMany({
