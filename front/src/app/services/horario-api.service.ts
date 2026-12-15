@@ -291,6 +291,8 @@ export interface MoverSesionPayload extends PlanPeriodoPayload {
   hacia_dia: DiaSemana;
   hacia_bloque: number;
   hacia_sala?: number; // si se omite, se queda en su sala
+  // Qué se mueve: el borrador (por defecto) o la propuesta guardada (desde Grilla semanal)
+  estado?: 'BORRADOR' | 'PROPUESTA';
 }
 
 export const TIPO_CURSO_LABEL: Record<TipoCurso, string> = {

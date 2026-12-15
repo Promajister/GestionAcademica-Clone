@@ -36,4 +36,10 @@ export class MoverSesionDto extends PlanPeriodoDto {
   @Type(() => Number)
   @IsInt()
   hacia_sala?: number;
+
+  // Qué horario se mueve: el borrador (por defecto, pantalla Propuesta) o la propuesta
+  // guardada (arrastre desde Grilla semanal, sin pasar por "Editar")
+  @IsOptional()
+  @IsIn(['BORRADOR', 'PROPUESTA'])
+  estado?: 'BORRADOR' | 'PROPUESTA';
 }
