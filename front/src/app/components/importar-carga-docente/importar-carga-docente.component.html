@@ -1,0 +1,174 @@
+<div class="container section">
+  <div class="header">
+    <div>
+      <p class="eyebrow">Horario · Carga docente</p>
+      <h1>Importar planilla de carga docente</h1>
+      <p class="muted">
+        Registra los cursos propios y sus profesores desde la planilla Excel del sistema de la universidad.
+      </p>
+    </div>
+    <div class="spacer"></div>
+    <a mat-stroked-button routerLink="/horario/carga-docente">
+      <mat-icon>arrow_back</mat-icon>
+      Volver a Carga docente
+    </a>
+  </div>
+
+  <div class="layout">
+    <!-- Archivo, año y período -->
+    <mat-card class="elev upload-card">
+      <mat-card-content>
+        <div class="upload-box" [class.upload-box--active]="archivo">
+          <div class="upload-icon">
+            <mat-icon>{{ archivo ? 'check_circle' : 'upload_file' }}</mat-icon>
+          </div>
+          <div class="upload-copy">
+            <h3>{{ archivo ? 'Planilla lista para importar' : 'Selecciona la planilla .xlsx' }}</h3>
+            <p class="muted">La planilla no indica el año ni el período: elígelos antes de importar.</p>
+
+            <div class="parametros">
+              <mat-form-field appearance="outline">
+                <mat-label>Año</mat-label>
+                <input matInput type="number" [(ngModel)]="year" min="2000" max="2100" />
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>Período</mat-label>
+                <mat-select [(ngModel)]="periodo">
+                  <mat-option [value]="1">1er semestre</mat-option>
+                  <mat-option [value]="2">2do semestre</mat-option>
+                </mat-select>
+              </mat-form-field>
+            </div>
+
+            <div class="actions">
+              <label class="btn-file" [class.btn-file--secondary]="!!archivo">
+                <input type="file" accept=".xlsx" (change)="onArchivo($event)" hidden />
+                <mat-icon>attach_file</mat-icon>
+                {{ archivo ? 'Reemplazar archivo' : 'Elegir archivo' }}
+              </label>
+              <button
+                mat-flat-button
+                color="primary"
+                (click)="importar()"
+                [disabled]="importando || !archivo || !yearValido">
+                <mat-icon>cloud_upload</mat-icon>
+                Importar
+              </button>
+              @if (archivo) {
+                <button mat-button color="warn" (click)="quitarArchivo()" [disabled]="importando">Quitar</button>
+              }
+            </div>
+            @if (archivo) {
+              <div class="file-chip">
+                <mat-icon>description</mat-icon>
+                <span>{{ archivo.name }}</span>
+                <small>{{ archivo.size / 1024 | number: '1.0-0' }} KB</small>
+              </div>
+            }
+          </div>
+        </div>
+
+        @if (importando) {
+          <mat-progress-bar mode="indeterminate" color="primary" class="progress"></mat-progress-bar>
+        }
+
+        @if (error) {
+          <div class="alert error">
+            <mat-icon>error</mat-icon>
+            <span>{{ error }}</span>
+          </div>
+        }
+      </mat-card-content>
+    </mat-card>
+
+    <!-- Resultado -->
+    @if (resultado; as r) {
+      <mat-card class="elev upload-card">
+        <mat-card-content>
+          <h3 class="titulo-resultado">
+            Resultado · {{ r.periodo === 1 ? '1er' : '2do' }} semestre {{ r.year }}
+          </h3>
+          <div class="summary-row">
+            <div class="stat">
+              <span class="label">Cursos creados</span>
+              <strong>{{ r.cursos_creados }}</strong>
+            </div>
+            <div class="stat">
+              <span class="label">Cursos actualizados</span>
+              <strong>{{ r.cursos_actualizados }}</strong>
+            </div>
+            <div class="stat">
+              <span class="label">Cargas creadas</span>
+              <strong>{{ r.cargas_creadas }}</strong>
+            </div>
+            <div class="stat">
+              <span class="label">Cargas actualizadas</span>
+              <strong>{{ r.cargas_actualizadas }}</strong>
+            </div>
+            <div class="stat" [class.stat--alerta]="r.omitidas.length > 0">
+              <span class="label">Filas omitidas</span>
+              <strong>{{ r.omitidas.length }}</strong>
+            </div>
+          </div>
+
+          @if (r.omitidas.length > 0) {
+            <div class="alert warn">
+              <mat-icon>warning</mat-icon>
+              <div class="tabla-wrap">
+                <p><b>{{ r.omitidas.length }}</b> fila(s) no se importaron:</p>
+                <table class="tabla">
+                  <thead>
+                    <tr>
+                      <th>Fila</th>
+                      <th>Curso</th>
+                      <th>Motivo</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (o of r.omitidas; track o.fila + o.motivo) {
+                      <tr>
+                        <td class="num">{{ o.fila }}</td>
+                        <td>{{ o.curso ?? '—' }}</td>
+                        <td>{{ o.motivo }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          } @else {
+            <div class="alert ok">
+              <mat-icon>check_circle</mat-icon>
+              <span>Se importaron todas las filas.</span>
+            </div>
+          }
+
+          @if (r.sin_docente.length > 0) {
+            <div class="alert info">
+              <mat-icon>person_off</mat-icon>
+              <div class="tabla-wrap">
+                <p><b>{{ r.sin_docente.length }}</b> curso(s) importados sin docente:</p>
+                <table class="tabla">
+                  <thead>
+                    <tr>
+                      <th>Fila</th>
+                      <th>Curso</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (s of r.sin_docente; track s.fila) {
+                      <tr>
+                        <td class="num">{{ s.fila }}</td>
+                        <td>{{ s.curso }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          }
+        </mat-card-content>
+      </mat-card>
+    }
+  </div>
+</div>

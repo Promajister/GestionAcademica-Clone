@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -7,11 +8,19 @@ import {
   ParseIntPipe,
   Post,
   Query,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
+  UsePipes,
+  ValidationPipe,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { memoryStorage } from 'multer';
 import { CargaDocenteService } from './carga-docente.service';
 import { AsignarCargaDto } from './dto/create-carga.dto';
 import { QueryCursosDto } from './dto/query-cursos.dto';
+import { ImportarCargaDto } from './importacion/importar-carga.dto';
+import { ImportarCargaService } from './importacion/importar-carga.service';
 import { JwtCookieAuthGuard } from '../../auth/guards/jwt-cookie-auth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
 import { Roles } from '../../auth/decorators/roles.decorator';
@@ -22,7 +31,10 @@ import { CsrfGuard } from '../../auth/guards/csrf.guard';
 @UseGuards(JwtCookieAuthGuard, RolesGuard)
 @Roles('jefatura', 'secretaria')
 export class CargaDocenteController {
-  constructor(private readonly cargaDocenteService: CargaDocenteService) {}
+  constructor(
+    private readonly cargaDocenteService: CargaDocenteService,
+    private readonly importarCargaService: ImportarCargaService,
+  ) {}
 
   // GET /api/horario/carga-docente/profesores
   @Get('profesores')
@@ -44,6 +56,38 @@ export class CargaDocenteController {
   @UseGuards(CsrfGuard)
   asignarCargas(@Body() dto: AsignarCargaDto) {
     return this.cargaDocenteService.asignarCarga(dto);
+  }
+
+  // POST /api/horario/carga-docente/importar   (multipart: file, year, periodo)
+  // HU "Importar carga docente": registra los cursos y profesores de la planilla Excel.
+  // Responde el resumen y las filas omitidas con su número y motivo.
+  @Post('importar')
+  @UseGuards(CsrfGuard)
+  @UsePipes(new ValidationPipe({ transform: true, whitelist: true }))
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: memoryStorage(),
+      fileFilter: (req, file, cb) => {
+        const esXlsx =
+          file.mimetype ===
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' ||
+          file.originalname.toLowerCase().endsWith('.xlsx');
+        if (!esXlsx) {
+          return cb(new BadRequestException('Solo se permiten archivos .xlsx'), false);
+        }
+        cb(null, true);
+      },
+      limits: { fileSize: 5 * 1024 * 1024 },
+    }),
+  )
+  importarPlanilla(
+    @UploadedFile() file: Express.Multer.File,
+    @Body() dto: ImportarCargaDto,
+  ) {
+    if (!file) {
+      throw new BadRequestException('Debe adjuntar la planilla .xlsx');
+    }
+    return this.importarCargaService.importar(file.buffer, dto.year, dto.periodo);
   }
 
   // DELETE /api/horario/carga-docente/eliminar/:id_curso/:id_usuario

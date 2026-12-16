@@ -8,6 +8,7 @@ import { Observable } from 'rxjs';
 import { map, startWith } from 'rxjs/operators';
 import { CargaDocenteService, ProfesorAsignable, AsignarCargaPayload } from '../../services/carga-docente.service';
 import { MatIconModule } from '@angular/material/icon';
+import { RouterModule } from '@angular/router';
 
 @Component({
   selector: 'app-asignacion-carga',
@@ -19,7 +20,8 @@ import { MatIconModule } from '@angular/material/icon';
     MatAutocompleteModule,
     MatInputModule,
     MatFormFieldModule,
-    MatIconModule
+    MatIconModule,
+    RouterModule
   ],
   templateUrl: './asignacion-carga.component.html',
   styleUrl: './asignacion-carga.component.css'
