@@ -73,6 +73,17 @@
     <!-- PANEL DERECHO: Asignación de Profesores -->
     <div style="flex: 2; border: 1px solid #ccc; padding: 15px; border-radius: 8px;" *ngIf="cursoSeleccionado">
       <h3>Asignando profesores a: <strong>{{ cursoSeleccionado.asignatura?.nombre }}</strong></h3>
+      <!-- HOR-94: total de horas semanales del curso, el que asigna "Asignar total" -->
+      <p class="horas-curso" *ngIf="totalHorasCurso; else sinHorasCurso">
+        <mat-icon>schedule</mat-icon>
+        Total del curso: <strong>{{ totalHorasCurso }} hrs semanales</strong> ({{ tipoCursoTexto }}, grupo {{ cursoSeleccionado.grupo }})
+      </p>
+      <ng-template #sinHorasCurso>
+        <p class="horas-curso horas-curso--sin">
+          <mat-icon>info</mat-icon>
+          La asignatura no tiene horas de {{ tipoCursoTexto }} definidas: ingresa las horas a mano.
+        </p>
+      </ng-template>
 
       <!-- NUEVO BUSCADOR CON AUTOCOMPLETADO MATERIAL -->
       <div style="margin-top: 15px; margin-bottom: 20px;">
@@ -104,9 +115,28 @@
         <tbody>
           <tr *ngFor="let item of profesoresAsignados; let i = index">
             <td style="border: 1px solid #eee; padding: 8px;">{{ item.profesor.nombre }}</td>
-            <td style="border: 1px solid #eee; padding: 8px;">{{ item.profesor.total_horas_asignadas }} hrs</td>
+            <!-- HOR-94 CA2: la carga total se actualiza al asignar horas en este curso -->
             <td style="border: 1px solid #eee; padding: 8px;">
-              <input type="number" [(ngModel)]="item.cantidad_horas" min="1" style="width: 70px; padding: 5px;">
+              <ng-container *ngIf="cargaTotal(item) !== null; else sinCarga">
+                {{ cargaTotal(item) }} hrs
+                <small *ngIf="cargaTotal(item) !== cargaGuardada(item)" class="carga-guardada">
+                  (guardada: {{ cargaGuardada(item) }} hrs)
+                </small>
+              </ng-container>
+              <ng-template #sinCarga>—</ng-template>
+            </td>
+            <td style="border: 1px solid #eee; padding: 8px;">
+              <div class="horas-celda">
+                <input type="number" [(ngModel)]="item.cantidad_horas" min="1" style="width: 70px; padding: 5px;">
+                <!-- HOR-94 CA1: asigna con un clic el total de horas del curso -->
+                <button type="button" class="btn-total" *ngIf="totalHorasCurso"
+                        (click)="asignarTotal(item)"
+                        [disabled]="item.cantidad_horas === totalHorasCurso"
+                        [title]="'Asignar las ' + totalHorasCurso + ' hrs semanales del curso'">
+                  <mat-icon>bolt</mat-icon>
+                  Asignar total ({{ totalHorasCurso }} hrs)
+                </button>
+              </div>
             </td>
             <td style="border: 1px solid #eee; padding: 8px;">
               <!-- Botón actualizado para borrar de la BD -->
