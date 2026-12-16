@@ -392,6 +392,12 @@ export class DashboardComponent implements OnInit {
               route: '/horario/mi-disponibilidad',
               desc: 'Marca los bloques en que puedes hacer clases',
             },
+            {
+              title: 'Mi horario',
+              icon: 'calendar_month',
+              route: '/horario/mi-horario',
+              desc: 'Consulta tus clases y descarga tu horario en PDF',
+            },
           ],
         },
       ];

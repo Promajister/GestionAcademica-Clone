@@ -101,6 +101,35 @@ export interface HorarioPeriodoDTO {
   validacion: ValidacionDTO;
 }
 
+// HOR-97: una clase del horario del docente que inició sesión
+export interface ClaseDocenteDTO {
+  id_curso: number;
+  codigo: string;
+  nombre: string;
+  grupo: string;
+  nivel: number;
+  codigo_carrera: string | null;
+  id_dia: number;
+  dia: string;
+  bloque_inicio: number;
+  bloque_fin: number;
+  hora_inicio: string;
+  hora_fin: string;
+  sala: string | null;
+  estado: EstadoActividad | null;
+}
+
+// HOR-97: "Mi horario". Solo el horario guardado (vigente o propuesta guardada), nunca el borrador
+export interface MiHorarioDTO {
+  year: number;
+  periodo: number;
+  docente: { id_usuario: number; nombre: string };
+  mostrando: 'ACTIVO' | 'PROPUESTA' | 'MIXTO' | null;
+  // Hay horario guardado en el período, aunque el docente no tenga clases en él
+  horario_guardado: boolean;
+  clases: ClaseDocenteDTO[];
+}
+
 @Injectable({ providedIn: 'root' })
 export class PropuestaApiService {
   private http = inject(HttpClient);
@@ -109,6 +138,13 @@ export class PropuestaApiService {
   // Período: 1 = primer semestre (niveles impares), 2 = segundo (niveles pares). Año en curso.
   clases(periodo: number): Observable<HorarioPeriodoDTO> {
     return this.http.get<HorarioPeriodoDTO>(`${this.baseUrl}/clases`, {
+      params: new HttpParams().set('periodo', String(periodo)),
+    });
+  }
+
+  // HOR-97: horario del docente que inició sesión en el período (año en curso)
+  miHorario(periodo: number): Observable<MiHorarioDTO> {
+    return this.http.get<MiHorarioDTO>(`${environment.apiUrl}/horario/mi-horario`, {
       params: new HttpParams().set('periodo', String(periodo)),
     });
   }

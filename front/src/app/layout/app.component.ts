@@ -410,6 +410,7 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
       return [
         { label: 'Mi cuenta', icon: 'person', route: '/mi-cuenta' },
         { label: 'Mi disponibilidad', icon: 'event_available', route: '/horario/mi-disponibilidad' },
+        { label: 'Mi horario', icon: 'calendar_month', route: '/horario/mi-horario' },
       ];
     }
 
