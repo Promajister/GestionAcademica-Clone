@@ -13,6 +13,7 @@ import { MatAutocompleteModule } from '@angular/material/autocomplete';
 import { MatInputModule } from '@angular/material/input';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
+import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { HttpErrorResponse } from '@angular/common/http';
 import { forkJoin, of } from 'rxjs';
@@ -37,6 +38,10 @@ import {
   CeldaGrilla,
   MovimientoCelda,
 } from './horario-grilla.component';
+import {
+  EmitirHorarioData,
+  HorarioEmitirDialogComponent,
+} from '../horario-emitir/horario-emitir-dialog.component';
 import { HorarioOcupacionSemanalComponent } from '../horario-ocupacion-semanal/horario-ocupacion-semanal.component';
 
 export function formatoAlcanceLegible(bp: BloqueProtegidoDTO): string {
@@ -115,6 +120,7 @@ interface GrillaVista {
     MatButtonToggleModule,
     MatSlideToggleModule,
     MatSnackBarModule,
+    MatDialogModule,
     HorarioGrillaComponent,
     HorarioOcupacionSemanalComponent,
   ],
@@ -124,6 +130,7 @@ export class HorarioGrillaPageComponent implements OnInit {
   private router = inject(Router);
   private propuestaApi = inject(PropuestaApiService);
   private snack = inject(MatSnackBar);
+  private dialog = inject(MatDialog);
 
   // GEN-F02: mientras se guarda un arrastre no se puede arrastrar otra clase
   moviendo = false;
@@ -498,6 +505,18 @@ export class HorarioGrillaPageComponent implements OnInit {
         ...(typeof s === 'number' ? { semestre: s } : { periodo: this.periodo }),
       },
     });
+  }
+
+  // OCU-F01: abre "Emitir horario" con lo que se está mirando (sala, docente o plan y semestre)
+  emitirHorario(): void {
+    const nivel = typeof this.semestreSeleccionado === 'number' ? this.semestreSeleccionado : null;
+    const base = { periodo: this.periodo === 1 ? (1 as const) : (2 as const), nivel: null };
+    const data: EmitirHorarioData = this.docenteActual
+      ? { ...base, tipo: 'PROFESOR', id: this.docenteActual.id_usuario }
+      : this.salaActual
+        ? { ...base, tipo: 'SALA', id: this.salaActual.id_sala }
+        : { ...base, tipo: 'CURSO', id: nivel ? this.idPlanSeleccionado : null, nivel };
+    this.dialog.open(HorarioEmitirDialogComponent, { data, width: '600px', maxWidth: '95vw' });
   }
 
   cargarHorarioNivel(): void {

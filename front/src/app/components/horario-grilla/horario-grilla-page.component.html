@@ -50,7 +50,7 @@
         </div>
       }
 
-      <div class="selectors-grid" [style.display]="vista === 'horario' ? null : 'none'">
+      <div class="selectors-grid selectors-grid--horario" [style.display]="vista === 'horario' ? null : 'none'">
         <mat-form-field appearance="outline">
           <mat-label>Carrera</mat-label>
           <mat-select
@@ -161,6 +161,11 @@
           (click)="irAPropuesta()">
           <mat-icon>auto_awesome</mat-icon>
           Propuesta
+        </button>
+        <!-- OCU-F01: hoja institucional en PDF -->
+        <button mat-stroked-button type="button" class="btn-emitir" [disabled]="cargando" (click)="emitirHorario()">
+          <mat-icon>picture_as_pdf</mat-icon>
+          Emitir horario
         </button>
       </div>
     </mat-card-content>

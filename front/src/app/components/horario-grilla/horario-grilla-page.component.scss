@@ -118,6 +118,11 @@
   }
 }
 
+// Con poco ancho, las vistas y botones pasan abajo en vez de apretar los filtros
+.selectors-grid--horario {
+  flex: 1 1 640px;
+}
+
 // Salas libres: un solo filtro, sin estirarse a todo el ancho
 .selectors-grid--salas mat-form-field {
   flex: 0 1 260px;
