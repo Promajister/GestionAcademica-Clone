@@ -72,6 +72,7 @@ export class AsignaturasController {
   }
 
   @Post()
+  @UseGuards(CsrfGuard)
   create(@Body() dto: CreateAsignaturaDto) {
     return this.service.create(dto);
   }
@@ -87,17 +88,20 @@ export class AsignaturasController {
   }
 
   @Patch(':codigo')
+  @UseGuards(CsrfGuard)
   update(@Param('codigo') codigo: string, @Body() dto: UpdateAsignaturaDto) {
     return this.service.update(codigo, dto);
   }
 
   @Delete(':codigo')
+  @UseGuards(CsrfGuard)
   remove(@Param('codigo') codigo: string) {
     return this.service.remove(codigo);
   }
 
   // ---------- Bloques de asignaturas EXTERNAS (ADM-F02-T3) ----------
   @Post(':codigo/bloques-externos')
+  @UseGuards(CsrfGuard)
   agregarBloquesExternos(
     @Param('codigo') codigo: string,
     @Body() dto: CreateBloquesExternosDto,
@@ -106,6 +110,7 @@ export class AsignaturasController {
   }
 
   @Delete(':codigo/bloques-externos/:idBloque')
+  @UseGuards(CsrfGuard)
   eliminarBloqueExterno(
     @Param('codigo') codigo: string,
     @Param('idBloque', ParseIntPipe) idBloque: number,
