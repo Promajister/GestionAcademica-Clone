@@ -118,6 +118,13 @@ Prefijo global: `/api`. Respuestas de error con `message` en español.
 |---|---|---|
 | GET | `/horario/ocupaciones?id_sala=&desde=&hasta=` | Ocupaciones puntuales por rango de fechas |
 | POST | `/horario/ocupaciones` | `{ fecha, bloque_inicio, bloque_fin, id_sala }`. 409 si choca con clase u ocupación |
+| GET | `/horario/ocupaciones/semana?id_sala=&periodo=&fecha=` | Ocupación de una sala en una semana (OCU-F03). `fecha`: cualquier día de la semana; si se omite, la semana actual o la más cercana del semestre. 400 fuera del semestre, 404 si la sala no existe |
+
+`/semana` responde `{ semestre, sala, semanas, semana: { numero, lunes, viernes, anterior, siguiente }, dias, usos, fin_de_semana }`. Cada uso tiene `tipo`: `CLASE` (por plan, horario vigente o propuesta guardada; nunca el borrador; y externas), `RESERVA` (bloque protegido de alcance `SALA`) o `PUNTUAL`. Si dos usos coinciden se entregan ambos. Lógica pura en `ocupaciones/ocupacion-semanal.ts`.
+
+Las fechas de cada semestre están en `common/semestres.ts` y son un **supuesto por confirmar** con el calendario académico oficial.
+
+Front: vista "Por semana" de Grilla semanal (componente `horario-ocupacion-semanal`).
 
 ### Disponibilidad docente (DIS-F02)
 Solo para el docente autenticado: el `id_usuario` se toma del JWT, nunca del body ni de la URL. Requiere registro en `profesores`; solo el contrato `HORAS` declara disponibilidad (`CONTRATOS_CON_DISPONIBILIDAD` en `disponibilidad.service.ts`).
