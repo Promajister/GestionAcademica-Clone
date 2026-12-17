@@ -141,6 +141,31 @@ Solo para el docente autenticado: el `id_usuario` se toma del JWT, nunca del bod
 
 Front: `/horario/mi-disponibilidad` (perfil `profesor`), reutiliza `app-horario-grilla` en modo selección. Para probarla, entrar con un docente por horas del seed (correo `@academicos.uta.cl`, clave `123456`), por ejemplo `alan.rodriguez@academicos.uta.cl`; uno de planta (ej. `misael.camus@academicos.uta.cl`) ve la pantalla como no habilitada.
 
+### Importar carga docente (HU "Importar carga docente")
+Carga en una sola operación los cursos propios y sus profesores desde la planilla Excel de carga docente que entrega el sistema de la universidad. El código está en `carga-docente/importacion/`: `importar-carga.parser.ts` lee la planilla (funciones puras, con pruebas en `importar-carga.parser.spec.ts`) e `importar-carga.service.ts` la guarda.
+
+**Formato de la planilla:** primera hoja, con la fila de encabezados `#`, `Cursos`, `Docente`, `Carreras`, `Inscritos`.
+
+| Columna | Ejemplo | Se lee |
+|---|---|---|
+| Cursos | `HG068-C-A INTRODUCCION A LA HISTORIA (4 HRS.)` | Código, tipo (C cátedra, T taller, L laboratorio), grupo, nombre y horas |
+| Docente | `JAMETT IBARRA, CHRISTIAN RODRIGO 4-CONV` | Nombre (apellidos, nombres), horas y contrato. Vacío = sin docente |
+| Carreras | `311-PEDAGOGÍA EN HISTORIA, GEOGRAFÍA Y CIENCIAS SOCIALES` | Código de carrera |
+| Inscritos | `22` | Inscritos del curso |
+
+Un curso para dos carreras ocupa dos filas con `#`, `Cursos`, `Docente` e `Inscritos` combinadas: la segunda solo agrega la carrera.
+
+**Reglas:** no se crean asignaturas ni profesores. Por fila:
+- Se **omite** (con su número de fila en Excel y el motivo) si el formato no se reconoce (las equivalencias, `4-EQUI [HG079-C-A]`, se informan como formato de docente no reconocido), si la asignatura no está registrada, si no está en la malla de la carrera de la fila, o si el docente no está registrado o su nombre coincide con más de uno. El docente se busca por nombre sin tildes ni orden.
+- **Sin docente:** el curso se importa sin carga.
+- El curso (asignatura + tipo + grupo + año + período) no se duplica: si ya existe se actualizan inscritos y malla. La carga del mismo profesor en el mismo curso tampoco: se actualizan sus horas. Nada se borra.
+
+| Método | Ruta | Notas |
+|---|---|---|
+| POST | `/horario/carga-docente/importar` | Multipart: `file` (.xlsx, máx. 5 MB), `year`, `periodo` (1 o 2). Responde `{ year, periodo, filas_leidas, cursos_creados, cursos_actualizados, cargas_creadas, cargas_actualizadas, sin_docente: [{ fila, curso }], omitidas: [{ fila, curso, motivo }] }`. 400 si el archivo no es .xlsx o no tiene los encabezados |
+
+Front: `/horario/carga-docente/importar` (jefatura y secretaría), con acceso desde el botón **Importar planilla** de Carga docente.
+
 ### Propuesta de horario (HU "Generar propuesta de horario")
 Por **plan y período** (1 = primer semestre → niveles impares; 2 = segundo → niveles pares), sobre los cursos propios del año en curso. El algoritmo está documentado paso a paso en `propuestas/generador.ts` (función pura). Los validadores de cruces (GEN-F03/F04) están en `propuestas/validador.ts`, con pruebas en `validador.spec.ts`. Las reglas para mover a mano (GEN-F02) están en `propuestas/reglas-mover.ts`, con pruebas en `reglas-mover.spec.ts`. Cada respuesta de la propuesta trae `validacion` (cruces del plan contra el resto del período).
 
