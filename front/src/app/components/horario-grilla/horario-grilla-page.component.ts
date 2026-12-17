@@ -43,6 +43,7 @@ import {
   HorarioEmitirDialogComponent,
 } from '../horario-emitir/horario-emitir-dialog.component';
 import { HorarioOcupacionSemanalComponent } from '../horario-ocupacion-semanal/horario-ocupacion-semanal.component';
+import { coincideNombre } from '../../utils/buscar-nombre';
 
 export function formatoAlcanceLegible(bp: BloqueProtegidoDTO): string {
   switch (bp.alcance) {
@@ -277,8 +278,8 @@ export class HorarioGrillaPageComponent implements OnInit {
   }
 
   get docentesFiltrados() {
-    const q = this.textoDocente.trim().toLowerCase();
-    return q ? this.docentes.filter((d) => d.nombre.toLowerCase().includes(q)) : this.docentes;
+    // Sin tildes y por palabras: "juan perez" encuentra a "Juan Carlos Pérez" (HOR-119, HOR-120)
+    return this.docentes.filter((d) => coincideNombre(this.textoDocente, d.nombre));
   }
 
   get docenteActual() {
