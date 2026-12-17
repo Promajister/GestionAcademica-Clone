@@ -12,7 +12,6 @@ import { DisponibilidadModule } from './disponibilidad/disponibilidad.module';
 import { PropuestasModule } from './propuestas/propuestas.module';
 import { EmisionModule } from './emision/emision.module';
 
-
 // Agrupa los submódulos de Horario para registrarlos una sola vez en AppModule
 @Module({
   imports: [

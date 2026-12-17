@@ -1,235 +1,191 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { EstadoHorario, TipoDia } from '@prisma/client';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
-import { BLOQUES_PEDAGOGICOS } from '../common/grilla';
+import { BloquesProtegidosService } from '../bloques-protegidos/bloques-protegidos.service';
+import { PeriodoDto } from '../propuestas/dto/clases-periodo.dto';
+import { PropuestasService } from '../propuestas/propuestas.service';
+import { EmitirHorarioDto } from './dto/emision.dto';
+import { FILAS_HOJA, actividadesDeHoja, estadoDeHoja } from './hoja';
 
-const DIAS_HABILES: TipoDia[] = [
-  TipoDia.LUNES,
-  TipoDia.MARTES,
-  TipoDia.MIERCOLES,
-  TipoDia.JUEVES,
-  TipoDia.VIERNES,
-];
-
-// Niveles impares en 1° semestre, pares en 2° semestre (misma regla que propuestas.service.ts)
-const nivelEnPeriodo = (nivel: number, periodo: number) =>
-  nivel % 2 === (periodo === 1 ? 1 : 0);
-
+// OCU-F01 (HOR-20): datos de la hoja de horario institucional. Las clases salen de
+// PropuestasService.clases(), igual que en Grilla semanal (CA2): por plan, el horario vigente o
+// la propuesta guardada, nunca el borrador, más las asignaturas externas.
 @Injectable()
 export class EmisionService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly propuestas: PropuestasService,
+    private readonly protegidos: BloquesProtegidosService,
+  ) {}
 
-  async obtenerCatalogos(semestre: number, year: number) {
-    const [salas, profesores, cursos] = await Promise.all([
-      this.prisma.sala.findMany({
-        where: { activo: true },
-        orderBy: { nombre: 'asc' },
-      }),
-      this.prisma.profesor.findMany({
-        include: { usuario: { select: { nombre: true } } },
-        orderBy: { usuario: { nombre: 'asc' } },
-      }),
-      this.prisma.curso.findMany({
-        where: { year },
-        include: {
-          asignatura: true,
-          malla: { include: { plan: true } },
-        },
-        orderBy: [
-          { codigo_asignatura: 'asc' },
-          { tipo: 'asc' },
-          { grupo: 'asc' },
-        ],
-      }),
-    ]);
+  // Cursos, profesores y salas que se pueden elegir en el período, con su número de clases
+  async obtenerCatalogos(dto: PeriodoDto) {
+    const { year, periodo, salas, actividades } =
+      await this.propuestas.clases(dto);
 
-    const cursosPeriodo = cursos.filter((c) =>
-      c.malla ? nivelEnPeriodo(c.malla.semestre, semestre) : c.semestre === semestre,
-    );
+    const profesores = new Map<
+      number,
+      { id: number; nombre: string; clases: number }
+    >();
+    const cursos = new Map<
+      string,
+      { id: number; nivel: number; clases: number }
+    >();
+    for (const a of actividades) {
+      for (const d of a.docentes) {
+        const p = profesores.get(d.id_usuario);
+        if (p) p.clases++;
+        else {
+          profesores.set(d.id_usuario, {
+            id: d.id_usuario,
+            nombre: d.nombre,
+            clases: 1,
+          });
+        }
+      }
+      if (a.id_plan != null) {
+        const clave = `${a.id_plan}-${a.nivel}`;
+        const c = cursos.get(clave);
+        if (c) c.clases++;
+        else cursos.set(clave, { id: a.id_plan, nivel: a.nivel, clases: 1 });
+      }
+    }
+
+    const planes = await this.prisma.plan.findMany({
+      where: { id_plan: { in: [...cursos.values()].map((c) => c.id) } },
+      include: { carrera: true },
+    });
 
     return {
+      year,
+      periodo,
+      cursos: [...cursos.values()]
+        .map((c) => {
+          const plan = planes.find((p) => p.id_plan === c.id)!;
+          return {
+            ...c,
+            codigo_carrera: plan.codigo_carrera,
+            carrera: plan.carrera.nombre,
+            plan: `Plan ${plan.year} v${plan.version}`,
+          };
+        })
+        .sort(
+          (a, b) =>
+            a.codigo_carrera.localeCompare(b.codigo_carrera) ||
+            a.plan.localeCompare(b.plan) ||
+            a.nivel - b.nivel,
+        ),
+      profesores: [...profesores.values()].sort((a, b) =>
+        a.nombre.localeCompare(b.nombre),
+      ),
       salas: salas.map((s) => ({
         id: s.id_sala,
-        label: `${s.nombre} (Cap. ${s.capacidad})`,
-      })),
-      profesores: profesores.map((p) => ({
-        id: p.id_usuario,
-        label: `${p.usuario.nombre} (${p.contrato})`,
-      })),
-      cursos: cursosPeriodo.map((c) => ({
-        id: c.id_curso,
-        label: `${c.codigo_asignatura} - ${c.asignatura.nombre} [${c.tipo} · Grupo ${c.grupo}]`,
+        nombre: s.nombre,
+        clases: actividades.filter((a) => a.id_sala === s.id_sala).length,
       })),
     };
   }
 
-  async obtenerHorarioInstitucional(
-    semestre: number,
-    year: number,
-    tipoFiltro: 'SALA' | 'PROFESOR' | 'CURSO',
-    valorId: number,
-  ) {
-    const dias = await this.prisma.dia.findMany({
-      where: { nombre: { in: DIAS_HABILES } },
-      orderBy: { id_dia: 'asc' },
-    });
-
-    let tituloFiltro = '';
-    let subtituloFiltro = '';
-    let planTitulo = 'PLAN ICCI 2019';
-
-    if (tipoFiltro === 'SALA') {
-      const sala = await this.prisma.sala.findUnique({
-        where: { id_sala: valorId },
-      });
-      if (!sala) throw new NotFoundException('Sala no encontrada');
-      tituloFiltro = `SALA: ${sala.nombre}`;
-      subtituloFiltro = `Capacidad: ${sala.capacidad} alumnos · Tipo: ${sala.tipo}`;
-    } else if (tipoFiltro === 'PROFESOR') {
-      const prof = await this.prisma.profesor.findUnique({
-        where: { id_usuario: valorId },
-        include: { usuario: { select: { nombre: true } } },
-      });
-      if (!prof) throw new NotFoundException('Profesor no encontrado');
-      tituloFiltro = `DOCENTE: ${prof.usuario.nombre}`;
-      subtituloFiltro = `Contrato: ${prof.contrato}`;
-    } else if (tipoFiltro === 'CURSO') {
-      const curso = await this.prisma.curso.findUnique({
-        where: { id_curso: valorId },
-        include: {
-          asignatura: true,
-          malla: { include: { plan: true } },
-        },
-      });
-      if (!curso) throw new NotFoundException('Curso no encontrado');
-      tituloFiltro = `CURSO: ${curso.codigo_asignatura} - ${curso.asignatura.nombre}`;
-      subtituloFiltro = `Actividad: ${curso.tipo} · Grupo: ${curso.grupo}`;
-      if (curso.malla?.plan) {
-        planTitulo = `PLAN ${curso.malla.plan.codigo_carrera} (${curso.malla.plan.year})`;
-      }
+  async obtenerHoja(dto: EmitirHorarioDto) {
+    if (dto.tipo === 'CURSO' && dto.nivel! % 2 !== dto.periodo % 2) {
+      throw new BadRequestException(
+        `El semestre ${dto.nivel} de la malla no se dicta en el ${dto.periodo === 1 ? 'primer' : 'segundo'} semestre del año`,
+      );
     }
 
-    // 1. Obtener filas vigentes en pantalla (ACTIVO por plan; si no existe, PROPUESTA)
-    const filasBrutas = await this.prisma.horario.findMany({
-      where: {
-        estado: { in: [EstadoHorario.ACTIVO, EstadoHorario.PROPUESTA] },
-        curso: { year },
-        dia: { nombre: { in: DIAS_HABILES } },
-      },
-      include: {
-        sala: true,
-        dia: true,
-        curso: {
-          include: {
-            asignatura: true,
-            malla: { include: { plan: true } },
-            cargaDocentes: {
-              include: {
-                profesor: { include: { usuario: { select: { nombre: true } } } },
-              },
-            },
-          },
-        },
-      },
-    });
-
-    const filasPeriodo = filasBrutas.filter((f) =>
-      f.curso.malla ? nivelEnPeriodo(f.curso.malla.semestre, semestre) : f.curso.semestre === semestre,
+    const encabezado = await this.encabezado(dto);
+    const { year, periodo, actividades } = await this.propuestas.clases(dto);
+    const clases = actividadesDeHoja(actividades, dto);
+    const protegidos = await this.protegidosDeHoja(
+      dto,
+      encabezado.codigo_carrera,
     );
-
-    const planesActivos = new Set(
-      filasPeriodo
-        .filter((f) => f.estado === EstadoHorario.ACTIVO)
-        .map((f) => f.curso.malla?.id_plan ?? null),
-    );
-
-    const filasVigentes = filasPeriodo.filter((f) =>
-      planesActivos.has(f.curso.malla?.id_plan ?? null)
-        ? f.estado === EstadoHorario.ACTIVO
-        : f.estado === EstadoHorario.PROPUESTA,
-    );
-
-    // 2. Obtener asignaturas externas del período
-    const externosBrutos = await this.prisma.horarioExterno.findMany({
-      where: {
-        curso: { year },
-        dia: { nombre: { in: DIAS_HABILES } },
-      },
-      include: {
-        sala: true,
-        dia: true,
-        curso: {
-          include: {
-            asignatura: true,
-            malla: true,
-          },
-        },
-      },
-    });
-
-    const externosPeriodo = externosBrutos.filter((x) =>
-      nivelEnPeriodo(x.curso.malla?.semestre ?? x.curso.semestre, semestre),
-    );
-
-    // 3. Filtrar según criterio elegido (SALA, PROFESOR o CURSO)
-    const internasFiltradas = filasVigentes.filter((f) => {
-      if (tipoFiltro === 'SALA') return f.id_sala === valorId;
-      if (tipoFiltro === 'PROFESOR') {
-        return f.curso.cargaDocentes.some((cd) => cd.id_usuario === valorId);
-      }
-      return f.id_curso === valorId;
-    });
-
-    const externasFiltradas = externosPeriodo.filter((x) => {
-      if (tipoFiltro === 'SALA') return x.id_sala === valorId;
-      if (tipoFiltro === 'CURSO') return x.id_curso === valorId;
-      return false; // Profesores del departamento no dictan ramos externos
-    });
-
-    const estadosPresentes = new Set(internasFiltradas.map((f) => f.estado));
-    const estadoReporte =
-      estadosPresentes.size === 0
-        ? 'SIN_HORARIO'
-        : estadosPresentes.size > 1
-          ? 'MIXTO'
-          : [...estadosPresentes][0];
-
-    const celdas = [
-      ...internasFiltradas.map((h) => ({
-        id_dia: h.id_dia,
-        bloque_numero: h.id_bloque,
-        codigo: h.curso.codigo_asignatura,
-        asignatura: h.curso.asignatura.nombre,
-        tipo_curso: h.curso.tipo,
-        grupo: h.curso.grupo,
-        docentes: h.curso.cargaDocentes.map((cd) => cd.profesor.usuario.nombre),
-        sala: h.sala.nombre,
-        origen: 'INTERNA' as const,
-      })),
-      ...externasFiltradas.map((he) => ({
-        id_dia: he.id_dia,
-        bloque_numero: he.id_bloque,
-        codigo: he.curso.codigo_asignatura,
-        asignatura: he.curso.asignatura.nombre,
-        tipo_curso: he.curso.tipo,
-        grupo: he.curso.grupo,
-        docentes: ['Docente Externo'],
-        sala: he.sala?.nombre ?? he.sala_externa ?? 'Sala externa',
-        origen: 'EXTERNA' as const,
-      })),
-    ];
 
     return {
-      estado_horario: estadoReporte,
-      semestre,
       year,
-      planTitulo,
-      tipoFiltro,
-      tituloFiltro,
-      subtituloFiltro,
-      dias,
-      bloques: BLOQUES_PEDAGOGICOS,
-      celdas,
+      periodo,
+      tipo: dto.tipo,
+      ...encabezado,
+      estado: estadoDeHoja(clases),
+      filas: FILAS_HOJA,
+      clases: clases.map((a) => ({
+        dia: a.dia,
+        bloque_inicio: a.bloque_inicio,
+        bloque_fin: a.bloque_fin,
+        codigo: a.codigo,
+        nombre: a.nombre,
+        grupo: a.grupo,
+        nivel: a.nivel,
+        codigo_carrera: a.codigo_carrera,
+        sala: a.sala ?? a.sala_externa,
+        docentes: a.docentes.map((d) => d.nombre),
+        externa: a.origen === 'EXTERNA',
+      })),
+      protegidos,
     };
+  }
+
+  // A quién corresponde la hoja; 404 si no existe
+  private async encabezado(dto: EmitirHorarioDto): Promise<{
+    titulo: string;
+    plan: string | null;
+    nivel: number | null;
+    codigo_carrera: string | null;
+  }> {
+    const sin = { plan: null, nivel: null, codigo_carrera: null };
+    if (dto.tipo === 'SALA') {
+      const sala = await this.prisma.sala.findUnique({
+        where: { id_sala: dto.id },
+      });
+      if (!sala) throw new NotFoundException('Sala no encontrada');
+      return { titulo: sala.nombre, ...sin };
+    }
+    if (dto.tipo === 'PROFESOR') {
+      const profesor = await this.prisma.profesor.findUnique({
+        where: { id_usuario: dto.id },
+        include: { usuario: { select: { nombre: true } } },
+      });
+      if (!profesor) throw new NotFoundException('Profesor no encontrado');
+      return { titulo: profesor.usuario.nombre, ...sin };
+    }
+    const plan = await this.prisma.plan.findUnique({
+      where: { id_plan: dto.id },
+      include: { carrera: true },
+    });
+    if (!plan) throw new NotFoundException('Plan de estudios no encontrado');
+    return {
+      titulo: plan.carrera.nombre,
+      plan: `Plan ${plan.year} v${plan.version}`,
+      nivel: dto.nivel!,
+      codigo_carrera: plan.codigo_carrera,
+    };
+  }
+
+  // Los mismos que muestra Grilla semanal: por curso, los que alcanzan a esa carrera y semestre;
+  // por sala, sus reservas semanales; por profesor, ninguno
+  private async protegidosDeHoja(
+    dto: EmitirHorarioDto,
+    codigo_carrera: string | null,
+  ) {
+    if (dto.tipo === 'PROFESOR') return [];
+    const bloques =
+      dto.tipo === 'SALA'
+        ? (await this.protegidos.findAplicables({ id_sala: dto.id })).filter(
+            (b) => b.alcance === 'SALA',
+          )
+        : await this.protegidos.findAplicables({
+            codigo_carrera: codigo_carrera!,
+            semestre: dto.nivel,
+          });
+    return bloques.map((b) => ({
+      nombre: b.nombre,
+      dia: b.dia,
+      bloque_inicio: b.bloque_inicio,
+      bloque_fin: b.bloque_fin,
+      practica: b.alcance === 'PRACTICA_PREPRACTICA',
+    }));
   }
 }

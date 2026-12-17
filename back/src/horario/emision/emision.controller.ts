@@ -1,5 +1,7 @@
-import { Controller, Get, ParseIntPipe, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 import { EmisionService } from './emision.service';
+import { EmitirHorarioDto } from './dto/emision.dto';
+import { PeriodoDto } from '../propuestas/dto/clases-periodo.dto';
 import { JwtCookieAuthGuard } from '../../auth/guards/jwt-cookie-auth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
 import { Roles } from '../../auth/decorators/roles.decorator';
@@ -10,21 +12,15 @@ import { Roles } from '../../auth/decorators/roles.decorator';
 export class EmisionController {
   constructor(private readonly emisionService: EmisionService) {}
 
+  // GET /api/horario/emision/catalogos?periodo=
   @Get('catalogos')
-  getCatalogos(
-    @Query('semestre', ParseIntPipe) semestre: number,
-    @Query('year', ParseIntPipe) year: number,
-  ) {
-    return this.emisionService.obtenerCatalogos(semestre, year);
+  getCatalogos(@Query() dto: PeriodoDto) {
+    return this.emisionService.obtenerCatalogos(dto);
   }
 
+  // GET /api/horario/emision?periodo=&tipo=CURSO|PROFESOR|SALA&id=&nivel=
   @Get()
-  getHorarioInstitucional(
-    @Query('semestre', ParseIntPipe) semestre: number,
-    @Query('year', ParseIntPipe) year: number,
-    @Query('tipo') tipo: 'SALA' | 'PROFESOR' | 'CURSO',
-    @Query('id', ParseIntPipe) id: number,
-  ) {
-    return this.emisionService.obtenerHorarioInstitucional(semestre, year, tipo, id);
+  getHoja(@Query() dto: EmitirHorarioDto) {
+    return this.emisionService.obtenerHoja(dto);
   }
 }

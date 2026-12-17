@@ -151,3 +151,11 @@ Por **plan y período** (1 = primer semestre → niveles impares; 2 = segundo �
 | GET | `/horario/propuestas/validacion?periodo=&estado=` | Cruces de sala, docente y bloques protegidos de un estado del horario (por defecto `PROPUESTA`), con las externas |
 
 Al generar, las salas y docentes usados por **otros planes** (cualquier estado, mismo año y período) y las **reservas de sala** (bloques protegidos de alcance `SALA`) se consideran ocupados. `ACTIVO` lo deja vigente jefatura de carrera (fuera de esta HU). La edición manual de la propuesta (GEN-F02, mover y deshacer) se reimplementará sobre el `BORRADOR`.
+
+### Emitir horario institucional (OCU-F01, HOR-20)
+| Método | Ruta | Qué hace |
+|---|---|---|
+| GET | `/horario/emision/catalogos?periodo=` | Cursos, profesores y salas del período, con su número de clases |
+| GET | `/horario/emision?periodo=&tipo=CURSO|PROFESOR|SALA&id=&nivel=` | Datos de la hoja. `CURSO` es un semestre de un plan: `id` = `id_plan` y `nivel` = semestre de la malla |
+
+Solo jefatura y secretaría. Las clases salen de `PropuestasService.clases()`, igual que en Grilla semanal. El PDF (carta horizontal, formato de la hoja del departamento) se arma en el front: `components/horario-emitir/hoja-horario.pdf.ts`.
