@@ -37,6 +37,7 @@ import {
   CeldaGrilla,
   MovimientoCelda,
 } from './horario-grilla.component';
+import { HorarioOcupacionSemanalComponent } from '../horario-ocupacion-semanal/horario-ocupacion-semanal.component';
 
 export function formatoAlcanceLegible(bp: BloqueProtegidoDTO): string {
   switch (bp.alcance) {
@@ -115,6 +116,7 @@ interface GrillaVista {
     MatSlideToggleModule,
     MatSnackBarModule,
     HorarioGrillaComponent,
+    HorarioOcupacionSemanalComponent,
   ],
 })
 export class HorarioGrillaPageComponent implements OnInit {
@@ -140,7 +142,8 @@ export class HorarioGrillaPageComponent implements OnInit {
   docenteSeleccionado = 0; // 0: ninguno
   textoDocente = '';
   // CAL-F01: "horario" (grillas) o "salas" (salas libres por bloque)
-  vista: 'horario' | 'salas' = 'horario';
+  // HOR-63: "semana" (ocupación de una sala en una semana), con sus propios filtros
+  vista: 'horario' | 'salas' | 'semana' = 'horario';
   // En la vista de salas libres, ocultar las ocupadas
   soloLibres = false;
   // Con "Todos los semestres": semestre del año que se toma como principal, y las clases del otro

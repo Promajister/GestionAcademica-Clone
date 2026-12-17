@@ -1,0 +1,66 @@
+// HOR-63 · Vista "Por semana". Usa los estilos base de Grilla semanal (tarjetas y filtros);
+// aquí va solo lo propio de esta vista.
+
+.semanas {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+
+  mat-form-field {
+    width: 290px;
+    margin-bottom: -1.25em;
+  }
+}
+
+.aviso {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding: 10px 14px;
+  border: 1px solid #bfdbfe;
+  border-radius: 10px;
+  background: #eff6ff;
+  color: #1e3a8a;
+  font-size: 13px;
+
+  mat-icon {
+    flex-shrink: 0;
+  }
+
+  &--error {
+    border-color: #fecaca;
+    background: #fef2f2;
+    color: #7f1d1d;
+  }
+}
+
+.grilla-main-card {
+  transition: opacity 0.15s ease;
+
+  // Al cambiar de semana se mantiene la grilla para que la página no salte
+  &.actualizando {
+    opacity: 0.5;
+  }
+}
+
+.cargando {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 48px 0;
+  color: #64748b;
+}
+
+@media (max-width: 600px) {
+  .semanas {
+    width: 100%;
+
+    mat-form-field {
+      flex: 1;
+      width: auto;
+      min-width: 0;
+    }
+  }
+}

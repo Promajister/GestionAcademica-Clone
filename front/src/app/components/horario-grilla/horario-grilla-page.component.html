@@ -13,7 +13,7 @@
           <h1>Grilla Semanal de Horario</h1>
           <p>Revisa el horario del semestre por nivel, por sala o por docente, y las salas libres de cada bloque.</p>
 
-          <div class="hero__chips">
+          <div class="hero__chips" *ngIf="vista !== 'semana'">
             <span class="chip" *ngIf="carreraSeleccionada">
               <mat-icon>school</mat-icon>
               <span>{{ carreraSeleccionada.codigo }} · {{ carreraSeleccionada.nombre }}</span>
@@ -37,7 +37,7 @@
   <!-- FILTROS -->
   <mat-card class="elev selectors-card">
     <mat-card-content class="selectors-bar">
-      <div class="selectors-grid">
+      <div class="selectors-grid" [style.display]="vista === 'semana' ? 'none' : null">
         <mat-form-field appearance="outline">
           <mat-label>Carrera</mat-label>
           <mat-select
@@ -132,6 +132,10 @@
             <mat-icon>meeting_room</mat-icon>
             Salas libres
           </mat-button-toggle>
+          <mat-button-toggle value="semana">
+            <mat-icon>date_range</mat-icon>
+            Por semana
+          </mat-button-toggle>
         </mat-button-toggle-group>
         <span>{{ asignaturas.length }} asignaturas registradas</span>
         <button
@@ -155,7 +159,7 @@
     </div>
   } @else {
     <!-- Sin horario vigente se muestra la propuesta guardada: se avisa que aún no es oficial -->
-    @if (mostrandoPropuesta) {
+    @if (mostrandoPropuesta && vista !== 'semana') {
       <div class="aviso-propuesta">
         <mat-icon>edit_calendar</mat-icon>
         <span>
@@ -163,6 +167,11 @@
           Sus clases aparecen marcadas como <strong>Propuesta</strong>.
         </span>
       </div>
+    }
+
+    <!-- HOR-63: ocupación de una sala en una semana determinada -->
+    @if (vista === 'semana') {
+      <app-horario-ocupacion-semanal [salaInicial]="salaSeleccionada" [periodoInicial]="periodo" />
     }
 
     <!-- CAL-F01: salas libres por bloque (todas las carreras, planes y niveles del semestre) -->
