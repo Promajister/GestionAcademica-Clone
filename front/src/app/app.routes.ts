@@ -112,6 +112,16 @@ export const routes: Routes = [
       ).then((m) => m.HorarioDisponibilidadComponent),
   },
   {
+    // HOR-97: el docente consulta y descarga su horario
+    path: 'horario/mi-horario',
+    canActivate: [authGuard, roleGuard],
+    data: { allowedRoles: ['profesor'] },
+    loadComponent: () =>
+      import(
+        './components/horario-mi-horario/horario-mi-horario.component'
+      ).then((m) => m.HorarioMiHorarioComponent),
+  },
+  {
     path: 'horario',
     pathMatch: 'full',
     redirectTo: 'horario/asignaturas',

@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   InternalServerErrorException,
   NotFoundException,
@@ -37,6 +38,7 @@ import {
   crucesDeDocente,
   crucesDeSala,
 } from './validador';
+import { clasesDelDocente, origenDelHorario } from './mi-horario';
 import {
   AdvertenciaCurso,
   CursoAGenerar,
@@ -709,6 +711,36 @@ export class PropuestasService {
       salas,
       actividades,
       validacion: this.validarActividades(actividades, protegidos),
+    };
+  }
+
+  // ======================================================================
+  // GET /horario/mi-horario?periodo=
+  // HOR-97: el docente consulta y descarga SU horario del período. Se usa el
+  // horario guardado, igual que en Grilla semanal: por plan, el vigente si existe;
+  // si no, la propuesta guardada. El borrador nunca se entrega (CA1).
+  // ======================================================================
+  async miHorario(idUsuario: number, dto: PeriodoDto) {
+    const profesor = await this.prisma.profesor.findUnique({
+      where: { id_usuario: idUsuario },
+      select: { usuario: { select: { nombre: true } } },
+    });
+    if (!profesor) {
+      throw new ForbiddenException(
+        'Tu usuario no está registrado como docente',
+      );
+    }
+
+    const { year, periodo, mostrando, actividades } = await this.clases(dto);
+    const clases = clasesDelDocente(actividades, idUsuario);
+    return {
+      year,
+      periodo,
+      docente: { id_usuario: idUsuario, nombre: profesor.usuario.nombre },
+      mostrando: origenDelHorario(clases),
+      // Hay horario guardado en el período (aunque el docente no tenga clases en él)
+      horario_guardado: mostrando !== null,
+      clases,
     };
   }
 

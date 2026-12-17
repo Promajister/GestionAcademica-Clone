@@ -1,0 +1,117 @@
+<div class="container section grilla-page mi-horario-page">
+  <!-- HERO -->
+  <div class="hero">
+    <div class="hero__bg"></div>
+    <div class="hero__content">
+      <div class="hero__left">
+        <div class="hero__icon">
+          <mat-icon>calendar_month</mat-icon>
+        </div>
+        <div class="hero__titles">
+          <h1>Mi horario</h1>
+          <p>Tus clases del semestre con su sala, día y bloque. Puedes descargarlo en PDF.</p>
+
+          <div class="hero__chips" *ngIf="datos">
+            <span class="chip">
+              <mat-icon>person</mat-icon>
+              <span>{{ datos.docente.nombre }}</span>
+            </span>
+            <span class="chip chip--soft">
+              <mat-icon>event</mat-icon>
+              <span>{{ semestreTexto }} {{ datos.year }}</span>
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- BARRA: semestre, resumen y descarga -->
+  <mat-card class="elev selectors-card">
+    <mat-card-content class="selectors-bar acciones-bar">
+      <div class="periodos" role="group" aria-label="Semestre">
+        <button type="button" [class.activo]="periodo === 1" [attr.aria-pressed]="periodo === 1" (click)="cambiarPeriodo(1)" [disabled]="cargando">
+          Primer semestre
+        </button>
+        <button type="button" [class.activo]="periodo === 2" [attr.aria-pressed]="periodo === 2" (click)="cambiarPeriodo(2)" [disabled]="cargando">
+          Segundo semestre
+        </button>
+      </div>
+
+      @if (datos && clases.length) {
+        <div class="resumen">
+          <span class="resumen__valor">{{ clases.length }}</span>
+          <span class="resumen__label">clases · {{ totalBloques }} bloques semanales</span>
+          <span class="estado" [class.estado--propuesta]="esPropuesta">
+            <mat-icon>{{ esPropuesta ? 'pending_actions' : 'verified' }}</mat-icon>
+            {{ origenTexto }}
+          </span>
+        </div>
+      }
+
+      <div class="acciones">
+        <button mat-flat-button color="primary" type="button" (click)="descargarPdf()" [disabled]="cargando || !clases.length">
+          <mat-icon>download</mat-icon>
+          Descargar PDF
+        </button>
+      </div>
+    </mat-card-content>
+  </mat-card>
+
+  @if (cargando) {
+    <div class="loading-wrap">
+      <mat-spinner diameter="46"></mat-spinner>
+      <p>Cargando tu horario...</p>
+    </div>
+  } @else if (error) {
+    <mat-card class="elev aviso-card aviso-card--error">
+      <mat-icon>error_outline</mat-icon>
+      <div>
+        <h3>No es posible mostrar tu horario</h3>
+        <p>{{ error }}</p>
+      </div>
+    </mat-card>
+  } @else if (datos && !clases.length) {
+    <mat-card class="elev aviso-card">
+      <mat-icon>info</mat-icon>
+      @if (datos.horario_guardado) {
+        <div>
+          <h3>No tienes clases en el horario guardado del {{ semestreTexto | lowercase }}</h3>
+          <p>Si crees que falta alguna de tus clases, consulta con la secretaría del departamento.</p>
+        </div>
+      } @else {
+        <!-- CA1: sin horario guardado no hay nada que descargar -->
+        <div>
+          <h3>Aún no hay un horario guardado para el {{ semestreTexto | lowercase }}</h3>
+          <p>Podrás descargar tu horario cuando la secretaría guarde el horario del semestre.</p>
+        </div>
+      }
+    </mat-card>
+  } @else if (datos) {
+    @if (topes.length) {
+      <div class="aviso-propuesta aviso-tope" role="alert">
+        <mat-icon>warning</mat-icon>
+        <span>
+          <strong>Tienes clases a la misma hora</strong> ({{ topes.join('; ') }}).
+          Consulta con la secretaría del departamento para corregirlo.
+        </span>
+      </div>
+    }
+    @if (esPropuesta) {
+      <div class="aviso-propuesta">
+        <mat-icon>info</mat-icon>
+        <span>
+          Incluye clases de la <strong>propuesta guardada</strong>: pueden cambiar hasta que el horario quede vigente.
+        </span>
+      </div>
+    }
+    <mat-card class="elev grilla-main-card">
+      <app-horario-grilla
+        [celdas]="celdas"
+        [modo]="'lectura'"
+        titulo="Grilla semanal"
+        [subtitulo]="semestreTexto + ' ' + datos.year">
+      </app-horario-grilla>
+    </mat-card>
+  }
+</div>

@@ -1,0 +1,163 @@
+// HOR-97 · Mi horario. Usa los estilos base de Grilla semanal (hero, chips, tarjetas);
+// lo propio de esta página va aquí, sin depender de los estilos de otras pantallas.
+
+.mi-horario-page .hero__icon mat-icon {
+  color: #4ade80;
+}
+
+.acciones-bar {
+  align-items: center;
+}
+
+.periodos {
+  display: inline-flex;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  overflow: hidden;
+
+  button {
+    padding: 8px 14px;
+    border: none;
+    background: #fff;
+    color: #334155;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+
+    & + button {
+      border-left: 1px solid #cbd5e1;
+    }
+
+    &.activo {
+      background: #0f172a;
+      color: #fff;
+    }
+
+    &:disabled {
+      cursor: default;
+    }
+  }
+}
+
+.resumen {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+
+  &__valor {
+    font-size: 26px;
+    font-weight: 800;
+    color: #166534;
+  }
+
+  &__label {
+    font-size: 13px;
+    color: #475569;
+  }
+}
+
+.estado {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 10px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #dcfce7;
+  color: #166534;
+  font-size: 12px;
+  font-weight: 700;
+
+  mat-icon {
+    font-size: 16px;
+    width: 16px;
+    height: 16px;
+  }
+
+  &--propuesta {
+    background: #fef3c7;
+    color: #92400e;
+  }
+}
+
+.acciones {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.aviso-propuesta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding: 10px 14px;
+  border: 1px solid #fde68a;
+  border-radius: 10px;
+  background: #fffbeb;
+  color: #78350f;
+  font-size: 13px;
+
+  mat-icon {
+    color: #d97706;
+  }
+
+  &.aviso-tope {
+    border-color: #fecaca;
+    background: #fef2f2;
+    color: #7f1d1d;
+
+    mat-icon {
+      color: #dc2626;
+    }
+  }
+}
+
+.grilla-main-card {
+  border-radius: 14px;
+  padding: 16px;
+}
+
+.loading-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 48px 0;
+  color: #64748b;
+}
+
+.aviso-card {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  border-radius: 14px;
+  padding: 20px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+
+  mat-icon {
+    color: #2563eb;
+    flex-shrink: 0;
+  }
+
+  h3 {
+    margin: 0 0 4px;
+    font-size: 16px;
+  }
+
+  p {
+    margin: 0;
+    color: #475569;
+  }
+
+  &--error {
+    background: #fef2f2;
+    border-color: #fecaca;
+
+    mat-icon {
+      color: #dc2626;
+    }
+  }
+}
