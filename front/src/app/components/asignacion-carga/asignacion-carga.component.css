@@ -1,128 +1,134 @@
-.asignaturas-page { padding-bottom: 32px; }
+/* Lo que no está en el estilo compartido de los mantenedores (horario-salas.component.scss) */
+.hero__chips { flex-wrap: wrap; }
 
-.hero {
-  position: relative; background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
-  border-radius: 18px; color: #fff; padding: 24px 28px; margin-bottom: 20px;
-  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12);
+.paneles {
+  display: grid;
+  grid-template-columns: minmax(320px, 5fr) 7fr;
+  gap: 20px;
+  align-items: start;
 }
-.hero__content { display: flex; align-items: center; gap: 20px; }
-.hero__left { display: flex; align-items: center; gap: 16px; }
-.hero__icon {
-  width: 52px; height: 52px; background: rgba(255, 255, 255, 0.12);
-  border-radius: 14px; display: flex; align-items: center; justify-content: center;
-}
-.hero__icon mat-icon { font-size: 30px; width: 30px; height: 30px; color: #38bdf8; }
-.hero__titles h1 { margin: 0; font-size: 24px; font-weight: 800; }
-.hero__titles p { margin: 4px 0 0; font-size: 14px; color: #cbd5e1; }
 
-.toolbar-card, .table-card {
+.panel {
+  padding: 18px 20px;
   border-radius: 14px;
-  background: #ffffff;
-  margin-bottom: 20px;
-  /* Nuevas propiedades para el contorno y relieve: */
-  border: 1px solid #e2e8f0; 
-  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.08), 0 2px 4px -1px rgba(0, 0, 0, 0.04);
+  background: #fff;
+  min-width: 0;
 }
-.toolbar-content { padding: 12px 18px !important; }
-.filters-row .filter-search { flex: 1; margin-bottom: -1.25em; }
 
-.table-responsive { width: 100%; overflow-x: auto; }
-.data-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 14px; }
-.data-table thead th { padding: 12px 16px; font-size: 12px; font-weight: 700; text-transform: uppercase; color: #475569; background: #f8fafc; border-bottom: 1px solid #e2e8f0; }
-.data-table tbody tr { border-bottom: 1px solid #f1f5f9; transition: background 0.15s ease; }
-.data-table tbody tr:hover { background: #f8fafc; }
-.data-table tbody td { padding: 14px 16px; color: #1e293b; vertical-align: middle; }
-
-.code-badge {
-  display: inline-block; padding: 3px 8px; background: #e0f2fe;
-  border: 1px solid #bae6fd; border-radius: 6px; font-family: monospace; font-weight: 800; font-size: 12px; color: #0369a1;
-}
-.td-nombre strong { font-size: 14px; color: #0f172a; }
-.plan-info .plan-nombre { font-size: 12px; color: #475569; font-weight: 600; }
-
-.chip-origen { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; }
-.chip-origen--externa { background: #fef3c7; color: #b45309; border: 1px solid #fde68a; }
-
-.bloques-externos-section { border: 1px solid #e2e8f0; background: #f8fafc; border-radius: 12px; padding: 16px; }
-.btn-cta { background-color: #0284c7; color: #fff; font-weight: 700; border-radius: 10px; padding: 0 18px; height: 42px; }
-.hero__chips {
+.panel__head {
   display: flex;
-  gap: 8px;
+  justify-content: space-between;
+  align-items: center;
   flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-bottom: 14px;
 }
+.panel__head h2 { margin: 0; font-size: 18px; font-weight: 800; color: #0f172a; }
 
-.chip {
+.muted { font-size: 13px; color: #64748b; }
+.pendientes { color: #b45309; }
+
+.filtros { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
+.filtros__buscar { grid-column: 1 / -1; }
+
+/* Lista de cursos */
+.cursos { max-height: 62vh; overflow-y: auto; margin: 0 -8px; padding: 0 8px; }
+
+.curso {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid transparent;
+  border-bottom-color: #f1f5f9;
+  border-radius: 10px;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+.curso:hover { background: #f8fafc; }
+.curso:focus-visible { outline: 2px solid #0284c7; outline-offset: -2px; }
+.curso--activo, .curso--activo:hover { background: #e0f2fe; border-color: #7dd3fc; }
+
+.curso__datos { flex: 1; min-width: 0; }
+.curso__datos strong { display: block; font-size: 14px; color: #0f172a; }
+.curso__datos small { display: block; margin-top: 2px; font-size: 12px; color: #64748b; }
+.curso__ok { color: #16a34a; flex: none; }
+
+.status-pill--pendiente { background: #fef3c7; color: #b45309; flex: none; }
+.sin-cursos { padding: 28px 12px; text-align: center; color: #64748b; }
+
+/* Profesores del curso */
+.horas-pill {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 10px;
+  padding: 6px 12px;
   border-radius: 999px;
-  font-size: 12px;
-  font-weight: 600;
-  background: rgba(255, 255, 255, 0.15);
-  color: #f1f5f9;
+  font-size: 13px;
+  font-weight: 700;
+  background: #e0f2fe;
+  color: #0369a1;
 }
+.horas-pill mat-icon { font-size: 17px; width: 17px; height: 17px; }
+.horas-pill--completa { background: #dcfce7; color: #15803d; }
+.horas-pill--excedida { background: #fee2e2; color: #b91c1c; }
 
-.chip mat-icon {
-  font-size: 15px;
-  width: 15px;
-  height: 15px;
-}
-
-.chip--propia {
-  background: rgba(2, 132, 199, 0.25);
-  color: #7dd3fc;
-}
-/* HOR-94: total de horas del curso y botón "Asignar total" */
-.horas-curso {
+.aviso {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin: 4px 0 0;
-  font-size: 14px;
-  color: #475569;
+  gap: 8px;
+  padding: 10px 14px;
+  margin-bottom: 16px;
+  border: 1px solid #fde68a;
+  border-radius: 8px;
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 13px;
+  font-weight: 600;
 }
-.horas-curso mat-icon { font-size: 18px; width: 18px; height: 18px; color: #0284c7; }
-.horas-curso--sin { color: #92400e; }
-.horas-curso--sin mat-icon { color: #d97706; }
+
+.agregar { width: 100%; margin-bottom: 16px; }
 
 .horas-celda { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
-.btn-total {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 5px 10px;
-  border: 1px solid #bae6fd;
-  border-radius: 6px;
-  background: #e0f2fe;
-  color: #0369a1;
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-  white-space: nowrap;
+.horas-input {
+  width: 70px;
+  padding: 8px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font: inherit;
 }
-.btn-total mat-icon { font-size: 16px; width: 16px; height: 16px; }
-.btn-total:hover:not(:disabled) { background: #bae6fd; }
-.btn-total:disabled { opacity: 0.5; cursor: default; }
+.horas-input:focus { outline: 2px solid #0284c7; outline-offset: -1px; border-color: transparent; }
 
+.btn-total { font-size: 12px; }
 .carga-guardada { display: block; color: #64748b; font-size: 11px; }
 
-/* Límite de horas semanales del curso */
-.limite-horas {
-  display: inline-flex;
+.vacio { padding: 28px 16px; text-align: center; color: #64748b; }
+.vacio mat-icon { font-size: 40px; width: 40px; height: 40px; color: #94a3b8; }
+.vacio h3 { margin: 10px 0 4px; font-size: 17px; font-weight: 700; color: #1e293b; }
+.vacio p { margin: 6px 0 0; }
+.vacio--alto { padding: 90px 16px; }
+
+.panel__acciones {
+  display: flex;
+  justify-content: flex-end;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
-  margin: 8px 0 0;
-  padding: 4px 10px;
-  border-radius: 6px;
-  font-size: 13px;
-  font-weight: 600;
-  background: #e0f2fe;
-  color: #0369a1;
+  margin-top: 18px;
+}
+.panel__acciones .muted { margin-right: auto; }
+
+@media (max-width: 1100px) {
+  .paneles { grid-template-columns: 1fr; }
+  .cursos { max-height: 45vh; }
+  .vacio--alto { padding: 40px 16px; }
 }
 
-.limite-horas--excedido {
-  background: #fee2e2;
-  color: #b91c1c;
+@media (max-width: 560px) {
+  .filtros { grid-template-columns: 1fr; }
 }

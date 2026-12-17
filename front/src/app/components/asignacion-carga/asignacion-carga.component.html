@@ -1,168 +1,268 @@
-<div class="container" style="padding: 20px; font-family: sans-serif;">
-  <!-- BANNER PRINCIPAL ESTILO GRILLA -->
-  <div class="hero" style="margin-bottom: 24px;">
+<div class="container section salas-page">
+  <!-- HERO -->
+  <div class="hero">
     <div class="hero__content">
       <div class="hero__left">
-        <!-- Ícono del módulo -->
         <div class="hero__icon">
           <mat-icon>assignment_ind</mat-icon>
         </div>
-        
-        <!-- Títulos y etiquetas -->
+
         <div class="hero__titles">
-          <h1 style="font-size: 22px;">Asignación de Carga Docente</h1>
-          <p>Gestión y asignación de horas docentes por curso y profesor.</p>
-          
-          <div class="hero__chips" style="margin-top: 10px;">
+          <h1>Carga Docente</h1>
+          <p>Asigna los profesores de cada curso y sus horas semanales.</p>
+
+          <div class="hero__chips">
             <span class="chip">
               <mat-icon>calendar_today</mat-icon>
               <span>{{ etiquetaNivel }} · Año {{ yearActual }}</span>
             </span>
-            <span class="chip chip--propia">
+            <span class="chip chip--soft">
               <mat-icon>article</mat-icon>
               <span>{{ etiquetaPlan }}</span>
             </span>
           </div>
         </div>
       </div>
+
+      <div class="hero__actions"></div>
     </div>
   </div>
 
-  <div style="display: flex; gap: 20px;">
-    
-    <!-- PANEL IZQUIERDO: Lista de Cursos -->
-    <div style="flex: 1; border: 1px solid #ccc; padding: 15px; border-radius: 8px;">
-      <h3>Cursos del Semestre</h3>
-
-      <!-- Filtros: nivel (o todos los pares/impares) y plan -->
-      <div style="display: flex; gap: 8px; margin-bottom: 10px;">
-        <select [(ngModel)]="filtroNivel" style="flex: 1; padding: 8px; border-radius: 4px; border: 1px solid #ccc;" aria-label="Semestre (nivel)">
-          <option [ngValue]="'PARES'">Todos los pares (2do semestre)</option>
-          <option [ngValue]="'IMPARES'">Todos los impares (1er semestre)</option>
-          <option [ngValue]="'TODOS'">Todos los semestres</option>
-          <option *ngFor="let n of NIVELES" [ngValue]="n">Semestre {{ n }}</option>
-        </select>
-        <select [(ngModel)]="filtroPlan" style="flex: 1; padding: 8px; border-radius: 4px; border: 1px solid #ccc;" aria-label="Plan de estudios">
-          <option [ngValue]="'TODOS'">Todos los planes</option>
-          <option *ngFor="let p of planes" [ngValue]="p.id_plan">{{ p.nombre }}</option>
-        </select>
+  <div class="paneles">
+    <!-- CURSOS -->
+    <mat-card class="elev panel">
+      <div class="panel__head">
+        <h2>Cursos</h2>
+        <span class="muted">
+          {{ cursosFiltrados.length }} en pantalla
+          @if (pendientes) {
+            · <strong class="pendientes">{{ pendientes }} {{ pendientes === 1 ? 'pendiente' : 'pendientes' }}</strong>
+          }
+        </span>
       </div>
-      
-      <input type="text" [(ngModel)]="textoBusquedaCurso" placeholder="Buscar por código (ej. DU113) o nombre..."
-             style="width: 100%; padding: 8px; margin-bottom: 15px; border-radius: 4px; border: 1px solid #ccc;">
 
-      <ul style="list-style: none; padding: 0;">
-        <li *ngFor="let curso of cursosFiltrados" 
-            (click)="seleccionarCurso(curso)"
-            style="padding: 10px; border-bottom: 1px solid #eee; cursor: pointer; display: flex; justify-content: space-between; align-items: center;"
-            [style.background-color]="cursoSeleccionado?.id_curso === curso.id_curso ? '#e3f2fd' : 'transparent'">
-          
-          <span>
-            <strong>{{ curso.codigo_asignatura }}</strong> - {{ curso.asignatura?.nombre }} (Grupo {{ curso.grupo }})
-            <br><small style="color: #64748b;">Sem. {{ nivelDe(curso) }} · {{ planDe(curso) }} · {{ curso.inscritos }} inscritos</small>
-          </span>
-          
-          <span *ngIf="curso.es_pendiente" 
-                style="background-color: #ff4d4f; color: white; padding: 2px 6px; border-radius: 12px; font-size: 12px;">
-            Pendiente
-          </span>
-        </li>
-      </ul>
-    </div>
+      <div class="filtros">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic" class="filtros__buscar">
+          <mat-label>Buscar curso</mat-label>
+          <input matInput [(ngModel)]="textoBusquedaCurso" placeholder="Código o nombre..." />
+          <mat-icon matSuffix>search</mat-icon>
+        </mat-form-field>
 
-    <!-- PANEL DERECHO: Asignación de Profesores -->
-    <div style="flex: 2; border: 1px solid #ccc; padding: 15px; border-radius: 8px;" *ngIf="cursoSeleccionado">
-      <h3>Asignando profesores a: <strong>{{ cursoSeleccionado.asignatura?.nombre }}</strong></h3>
-      <!-- HOR-94: total de horas semanales del curso, el que asigna "Asignar total" -->
-      <p class="horas-curso" *ngIf="totalHorasCurso; else sinHorasCurso">
-        <mat-icon>schedule</mat-icon>
-        Total del curso: <strong>{{ totalHorasCurso }} hrs semanales</strong> ({{ tipoCursoTexto }}, grupo {{ cursoSeleccionado.grupo }})
-      </p>
-      <ng-template #sinHorasCurso>
-        <p class="horas-curso horas-curso--sin">
-          <mat-icon>info</mat-icon>
-          La asignatura no tiene horas de {{ tipoCursoTexto }} definidas: ingresa las horas a mano.
-        </p>
-      </ng-template>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Semestre (Nivel)</mat-label>
+          <mat-select [(ngModel)]="filtroNivel">
+            <mat-option value="PARES">Todos los pares (2do semestre)</mat-option>
+            <mat-option value="IMPARES">Todos los impares (1er semestre)</mat-option>
+            <mat-option value="TODOS">Todos los semestres</mat-option>
+            @for (n of NIVELES; track n) {
+              <mat-option [value]="n">Semestre {{ n }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
 
-      <!-- Límite: entre todos los profesores no se superan las horas semanales del curso -->
-      <p class="limite-horas" *ngIf="totalHorasCurso" [class.limite-horas--excedido]="excedeLimiteHoras" role="status">
-        <span>Horas asignadas: {{ totalHorasAsignadasCurso }} / {{ totalHorasCurso }} hrs semanales</span>
-        <strong *ngIf="excedeLimiteHoras">Supera las horas de {{ tipoCursoTexto }} del curso</strong>
-      </p>
-
-      <!-- NUEVO BUSCADOR CON AUTOCOMPLETADO MATERIAL -->
-      <div style="margin-top: 15px; margin-bottom: 20px;">
-        <mat-form-field style="width: 100%;" appearance="outline">
-          <mat-label>Buscar y agregar profesor</mat-label>
-          <input type="text"
-                 matInput
-                 [formControl]="profesorControl"
-                 [matAutocomplete]="auto">
-          <mat-autocomplete #auto="matAutocomplete" 
-                           [displayWith]="mostrarNombreProfesor"
-                           (optionSelected)="agregarProfesorSeleccionado($event)">
-            <mat-option *ngFor="let profe of profesoresFiltradosMaterial | async" [value]="profe">
-              {{ profe.nombre }} (Carga actual: {{ profe.total_horas_asignadas }} hrs)
-            </mat-option>
-          </mat-autocomplete>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Plan de estudios</mat-label>
+          <mat-select [(ngModel)]="filtroPlan">
+            <mat-option value="TODOS">Todos los planes</mat-option>
+            @for (p of planes; track p.id_plan) {
+              <mat-option [value]="p.id_plan">{{ p.nombre }}</mat-option>
+            }
+          </mat-select>
         </mat-form-field>
       </div>
 
-      <table style="width: 100%; border-collapse: collapse; text-align: left;" *ngIf="profesoresAsignados.length > 0">
-        <thead>
-          <tr style="background-color: #e6f7ff;">
-            <th style="border: 1px solid #91d5ff; padding: 8px;">Profesor</th>
-            <th style="border: 1px solid #91d5ff; padding: 8px;">Carga Actual Total</th>
-            <th style="border: 1px solid #91d5ff; padding: 8px;">Horas en este curso </th>
-            <th style="border: 1px solid #91d5ff; padding: 8px;">Acción</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr *ngFor="let item of profesoresAsignados; let i = index">
-            <td style="border: 1px solid #eee; padding: 8px;">{{ item.profesor.nombre }}</td>
-            <!-- HOR-94 CA2: la carga total se actualiza al asignar horas en este curso -->
-            <td style="border: 1px solid #eee; padding: 8px;">
-              <ng-container *ngIf="cargaTotal(item) !== null; else sinCarga">
-                {{ cargaTotal(item) }} hrs
-                <small *ngIf="cargaTotal(item) !== cargaGuardada(item)" class="carga-guardada">
-                  (guardada: {{ cargaGuardada(item) }} hrs)
-                </small>
-              </ng-container>
-              <ng-template #sinCarga>—</ng-template>
-            </td>
-            <td style="border: 1px solid #eee; padding: 8px;">
-              <div class="horas-celda">
-                <input type="number" [(ngModel)]="item.cantidad_horas" min="1" [max]="totalHorasCurso || null" style="width: 70px; padding: 5px;">
-                <!-- HOR-94 CA1: asigna con un clic el total de horas del curso -->
-                <button type="button" class="btn-total" *ngIf="totalHorasCurso"
-                        (click)="asignarTotal(item)"
-                        [disabled]="item.cantidad_horas === totalHorasCurso"
-                        [title]="'Asignar las ' + totalHorasCurso + ' hrs semanales del curso'">
-                  <mat-icon>bolt</mat-icon>
-                  Asignar total ({{ totalHorasCurso }} hrs)
-                </button>
-              </div>
-            </td>
-            <td style="border: 1px solid #eee; padding: 8px;">
-              <!-- Botón actualizado para borrar de la BD -->
-              <button (click)="removerProfesor(i, item.profesor.id_usuario)" style="color: #ff4d4f; border: none; background: none; cursor: pointer; font-weight: bold;">
-                Quitar
-              </button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-      <div style="margin-top: 20px; text-align: right;">
-        <button (click)="guardarAsignacion()" 
-                [disabled]="excedeLimiteHoras"
-                [style.opacity]="excedeLimiteHoras ? '0.5' : '1'"
-                [style.cursor]="excedeLimiteHoras ? 'not-allowed' : 'pointer'"
-                style="background-color: #1890ff; color: white; border: none; padding: 10px 20px; border-radius: 4px; cursor: pointer; font-weight: bold;">
-          Guardar Asignación
-        </button>
-      </div>
+      @if (cargando) {
+        <div class="loading-wrap">
+          <mat-spinner diameter="40"></mat-spinner>
+          <p>Cargando cursos...</p>
+        </div>
+      } @else {
+        <div class="cursos">
+          @for (curso of cursosFiltrados; track curso.id_curso) {
+            <button
+              type="button"
+              class="curso"
+              [class.curso--activo]="cursoSeleccionado?.id_curso === curso.id_curso"
+              [attr.aria-pressed]="cursoSeleccionado?.id_curso === curso.id_curso"
+              (click)="seleccionarCurso(curso)">
+              <span class="code-badge">{{ curso.codigo_asignatura }}</span>
+              <span class="curso__datos">
+                <strong>{{ curso.asignatura?.nombre }}</strong>
+                <small>{{ tipoDe(curso) | titlecase }} · Gr. {{ curso.grupo }} · {{ curso.inscritos }} inscritos</small>
+                <small>Sem. {{ nivelDe(curso) }} · {{ planDe(curso) }}</small>
+              </span>
+              @if (curso.es_pendiente) {
+                <span class="status-pill status-pill--pendiente">Pendiente</span>
+              } @else {
+                <mat-icon class="curso__ok" matTooltip="Tiene profesor asignado">check_circle</mat-icon>
+              }
+            </button>
+          } @empty {
+            <p class="sin-cursos">No hay cursos que coincidan con los filtros.</p>
+          }
+        </div>
+      }
+    </mat-card>
 
-    </div>
+    <!-- PROFESORES DEL CURSO -->
+    <mat-card class="elev panel">
+      @if (cursoSeleccionado; as curso) {
+        <div class="panel__head">
+          <div>
+            <h2>{{ curso.asignatura?.nombre }}</h2>
+            <span class="muted">{{ curso.codigo_asignatura }} · {{ tipoCursoTexto | titlecase }} · Grupo {{ curso.grupo }}</span>
+          </div>
+          <!-- HOR-94 y límite: horas asignadas entre todos los profesores frente a las del curso -->
+          @if (totalHorasCurso) {
+            <span
+              class="horas-pill"
+              role="status"
+              [class.horas-pill--excedida]="excedeLimiteHoras"
+              [class.horas-pill--completa]="totalHorasAsignadasCurso === totalHorasCurso">
+              <mat-icon>schedule</mat-icon>
+              {{ totalHorasAsignadasCurso }} / {{ totalHorasCurso }} hrs semanales
+            </span>
+          }
+        </div>
+
+        @if (!totalHorasCurso) {
+          <div class="aviso">
+            <mat-icon>info</mat-icon>
+            <span>La asignatura no tiene horas de {{ tipoCursoTexto }} definidas: ingresa las horas a mano.</span>
+          </div>
+        } @else if (excedeLimiteHoras) {
+          <div class="error-banner" role="alert">
+            <mat-icon>error_outline</mat-icon>
+            <span>Las horas asignadas superan las {{ totalHorasCurso }} hrs de {{ tipoCursoTexto }} del curso.</span>
+          </div>
+        }
+
+        <mat-form-field appearance="outline" subscriptSizing="dynamic" class="agregar">
+          <mat-label>Agregar profesor</mat-label>
+          <input matInput placeholder="Buscar por nombre..." [formControl]="profesorControl" [matAutocomplete]="auto" />
+          <mat-icon matSuffix>person_add</mat-icon>
+          <mat-autocomplete
+            #auto="matAutocomplete"
+            [displayWith]="mostrarNombreProfesor"
+            (optionSelected)="agregarProfesorSeleccionado($event)">
+            @for (profe of profesoresFiltradosMaterial | async; track profe.id_usuario) {
+              <mat-option [value]="profe">{{ profe.nombre }} · {{ profe.total_horas_asignadas }} hrs asignadas</mat-option>
+            } @empty {
+              <mat-option disabled>Sin profesores con ese nombre</mat-option>
+            }
+          </mat-autocomplete>
+        </mat-form-field>
+
+        @if (profesoresAsignados.length) {
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Profesor</th>
+                  <th>Horas en este curso</th>
+                  <th>Carga total</th>
+                  <th class="th-actions">Acciones</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (item of profesoresAsignados; track item.profesor.id_usuario) {
+                  <tr>
+                    <td class="td-nombre"><strong>{{ item.profesor.nombre }}</strong></td>
+                    <td>
+                      <div class="horas-celda">
+                        <input
+                          type="number"
+                          class="horas-input"
+                          min="1"
+                          [max]="totalHorasCurso || null"
+                          [attr.aria-label]="'Horas de ' + item.profesor.nombre"
+                          [(ngModel)]="item.cantidad_horas" />
+                        <!-- HOR-94 CA1: asigna con un clic el total de horas del curso -->
+                        @if (totalHorasCurso) {
+                          <button
+                            mat-stroked-button
+                            type="button"
+                            class="btn-total"
+                            [disabled]="item.cantidad_horas === totalHorasCurso"
+                            [title]="'Asignar las ' + totalHorasCurso + ' hrs semanales del curso'"
+                            (click)="asignarTotal(item)">
+                            <mat-icon>bolt</mat-icon>
+                            Asignar total ({{ totalHorasCurso }} hrs)
+                          </button>
+                        }
+                      </div>
+                    </td>
+                    <!-- HOR-94 CA2: la carga total se actualiza al asignar horas en este curso -->
+                    <td>
+                      @if (cargaTotal(item) !== null) {
+                        {{ cargaTotal(item) }} hrs
+                        @if (cargaTotal(item) !== cargaGuardada(item)) {
+                          <small class="carga-guardada">(guardada: {{ cargaGuardada(item) }} hrs)</small>
+                        }
+                      } @else {
+                        —
+                      }
+                    </td>
+                    <td class="td-actions">
+                      <button
+                        mat-icon-button
+                        color="warn"
+                        type="button"
+                        matTooltip="Quitar del curso"
+                        [attr.aria-label]="'Quitar a ' + item.profesor.nombre"
+                        (click)="pedirQuitar(item)">
+                        <mat-icon>person_remove</mat-icon>
+                      </button>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else {
+          <div class="vacio">
+            <mat-icon>person_off</mat-icon>
+            <p>Este curso aún no tiene profesores. Búscalos arriba para agregarlos.</p>
+          </div>
+        }
+
+        <div class="panel__acciones">
+          @if (faltanHoras) {
+            <span class="muted">Ingresa las horas de cada profesor (mínimo 1).</span>
+          }
+          <button mat-stroked-button type="button" [disabled]="guardando" (click)="cursoSeleccionado = null">Cancelar</button>
+          <button mat-flat-button color="primary" type="button" [disabled]="!puedeGuardar" (click)="guardarAsignacion()">
+            <mat-icon>save</mat-icon>
+            {{ guardando ? 'Guardando...' : 'Guardar asignación' }}
+          </button>
+        </div>
+      } @else {
+        <div class="vacio vacio--alto">
+          <mat-icon>touch_app</mat-icon>
+          <h3>Elige un curso</h3>
+          <p>Selecciona un curso de la lista para ver y asignar sus profesores.</p>
+        </div>
+      }
+    </mat-card>
   </div>
+
+  <!-- MODAL CONFIRMAR: quitar un profesor ya guardado -->
+  @if (porQuitar; as item) {
+    <div class="modal-overlay" (click)="porQuitar = null">
+      <div class="modal-card modal-confirm" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+        <div class="confirm-icon">
+          <mat-icon>warning</mat-icon>
+        </div>
+        <div class="confirm-body">
+          <h2>¿Quitar del curso?</h2>
+          <p><strong>{{ item.profesor.nombre }}</strong> dejará de estar asignado a {{ cursoSeleccionado?.asignatura?.nombre }}.</p>
+          <p class="muted">El cambio se guarda de inmediato.</p>
+        </div>
+        <div class="modal-actions">
+          <button mat-stroked-button type="button" [disabled]="guardando" (click)="porQuitar = null">Cancelar</button>
+          <button mat-flat-button color="warn" type="button" [disabled]="guardando" (click)="confirmarQuitar()">Quitar</button>
+        </div>
+      </div>
+    </div>
+  }
 </div>
