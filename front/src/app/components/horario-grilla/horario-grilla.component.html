@@ -33,6 +33,29 @@
         <span class="leyenda-color color--protegido"></span>
         <span>Horario Protegido</span>
       </div>
+    } @else if (leyenda === 'ocupacion') {
+      <div class="leyenda-item">
+        <span class="leyenda-color color--propia"></span>
+        <span>Clase</span>
+      </div>
+      <div class="leyenda-item">
+        <span class="leyenda-color color--externa"></span>
+        <span>Clase de asignatura externa</span>
+      </div>
+      <div class="leyenda-item">
+        <span class="leyenda-color color--protegido"></span>
+        <span>Reserva semanal</span>
+      </div>
+      <div class="leyenda-item">
+        <span class="leyenda-color color--puntual"></span>
+        <span>Ocupación puntual</span>
+      </div>
+      @if (hayCruces) {
+        <div class="leyenda-item">
+          <span class="leyenda-color color--cruce"></span>
+          <span>Más de un uso a la misma hora</span>
+        </div>
+      }
     } @else {
       <div class="leyenda-item">
         <span class="leyenda-color color--externa"></span>
@@ -66,7 +89,12 @@
         <tr>
           <th class="th-horario">Bloque / Horario</th>
           @for (d of DIAS; track d.dia) {
-            <th class="th-dia">{{ d.label }}</th>
+            <th class="th-dia">
+              {{ d.label }}
+              @if (fechasDia[d.dia]; as fecha) {
+                <span class="th-fecha">{{ fecha }}</span>
+              }
+            </th>
           }
         </tr>
       </thead>
@@ -113,7 +141,8 @@
                 [attr.rowspan]="calcularRowspan(celda)"
                 [class.celda-externa]="celda.tipo === 'CLASE_EXTERNA'"
                 [class.celda-propia]="celda.tipo === 'CLASE_PROPIA'"
-                [class.celda-protegido]="celda.tipo === 'PROTEGIDO'"
+                [class.celda-protegido]="celda.tipo === 'PROTEGIDO' || celda.tipo === 'RESERVA'"
+                [class.celda-puntual]="celda.tipo === 'PUNTUAL'"
                 [class.celda-disponible]="celda.tipo === 'DISPONIBLE'"
                 [class.celda-propuesta]="celda.tipo === 'PROPUESTA'"
                 [class.celda-de-propuesta]="celda.de_propuesta"

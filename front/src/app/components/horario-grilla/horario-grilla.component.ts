@@ -22,7 +22,10 @@ export type TipoCeldaGrilla =
   | 'CLASE_EXTERNA'
   | 'PROTEGIDO'
   | 'DISPONIBLE'
-  | 'PROPUESTA';
+  | 'PROPUESTA'
+  // Ocupación semanal de una sala: reserva que se repite y ocupación de una fecha
+  | 'RESERVA'
+  | 'PUNTUAL';
 
 export interface CeldaGrilla {
   dia: DiaSemana;
@@ -87,7 +90,11 @@ export class HorarioGrillaComponent implements OnInit {
   @Input() modo: 'lectura' | 'seleccion' = 'lectura';
   // 'disponibilidad' muestra la leyenda de DIS-F02 (Disponible / Protegido)
   // 'propuesta' muestra Externa / Curso propuesto / Protegido (página de propuesta)
-  @Input() leyenda: 'horario' | 'disponibilidad' | 'propuesta' = 'horario';
+  // 'ocupacion' muestra Clase / Externa / Reserva / Ocupación puntual (ocupación semanal)
+  @Input() leyenda: 'horario' | 'disponibilidad' | 'propuesta' | 'ocupacion' = 'horario';
+
+  // Fecha de cada día bajo su nombre, para las vistas de una semana determinada
+  @Input() fechasDia: Partial<Record<DiaSemana, string>> = {};
 
   // Activa el arrastre de las celdas con arrastrable = true
   @Input() arrastrable = false;

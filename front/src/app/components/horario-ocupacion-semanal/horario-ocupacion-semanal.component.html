@@ -1,0 +1,100 @@
+<!-- FILTROS: sala, semestre y semana -->
+<mat-card class="elev selectors-card">
+  <mat-card-content class="selectors-bar">
+    <div class="selectors-grid">
+      <mat-form-field appearance="outline">
+        <mat-label>Sala</mat-label>
+        <mat-select [(ngModel)]="idSala" (selectionChange)="cargar()">
+          @for (s of salas; track s.id_sala) {
+            <mat-option [value]="s.id_sala">{{ s.nombre }} · cap. {{ s.capacidad }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+
+      <mat-form-field appearance="outline">
+        <mat-label>Semestre</mat-label>
+        <mat-select [ngModel]="periodo" (ngModelChange)="cambiarPeriodo($event)">
+          <mat-option [value]="1">Primer semestre</mat-option>
+          <mat-option [value]="2">Segundo semestre</mat-option>
+        </mat-select>
+      </mat-form-field>
+    </div>
+
+    <!-- HOR-108: navegación entre semanas, dentro de las fechas del semestre -->
+    <div class="semanas">
+      <button
+        mat-icon-button
+        type="button"
+        class="btn-anterior"
+        aria-label="Semana anterior"
+        [disabled]="cargando || !datos?.semana?.anterior"
+        (click)="irA(datos!.semana.anterior)">
+        <mat-icon>chevron_left</mat-icon>
+      </button>
+      <mat-form-field appearance="outline">
+        <mat-label>Semana</mat-label>
+        <mat-select [ngModel]="lunes" (ngModelChange)="irA($event)" [disabled]="!datos">
+          @for (s of datos?.semanas ?? []; track s.lunes) {
+            <mat-option [value]="s.lunes">{{ etiquetaSemana(s) }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+      <button
+        mat-icon-button
+        type="button"
+        class="btn-siguiente"
+        aria-label="Semana siguiente"
+        [disabled]="cargando || !datos?.semana?.siguiente"
+        (click)="irA(datos!.semana.siguiente)">
+        <mat-icon>chevron_right</mat-icon>
+      </button>
+    </div>
+  </mat-card-content>
+</mat-card>
+
+@if (error) {
+  <div class="aviso aviso--error" role="alert">
+    <mat-icon>error_outline</mat-icon>
+    <span>{{ error }}</span>
+    <button mat-button type="button" (click)="cargar()" [disabled]="idSala === null">Reintentar</button>
+  </div>
+} @else if (datos) {
+  @if (diasSinClases) {
+    <div class="aviso">
+      <mat-icon>info</mat-icon>
+      <span>Sin clases por estar fuera del semestre: {{ diasSinClases }}.</span>
+    </div>
+  }
+  @if (finDeSemana) {
+    <div class="aviso">
+      <mat-icon>event</mat-icon>
+      <span>La sala también tiene ocupaciones puntuales el fin de semana: {{ finDeSemana }}.</span>
+    </div>
+  }
+  @if (hayPropuesta) {
+    <div class="aviso">
+      <mat-icon>pending_actions</mat-icon>
+      <span>Incluye clases de la <strong>propuesta guardada</strong>, que aún no es el horario vigente.</span>
+    </div>
+  }
+
+  <mat-card class="elev grilla-main-card" [class.actualizando]="cargando">
+    <app-horario-grilla
+      [celdas]="celdas"
+      [fechasDia]="fechasDia"
+      leyenda="ocupacion"
+      [titulo]="datos.sala.nombre"
+      [subtitulo]="etiquetaSemana(datos.semana) + (celdas.length ? '' : ' · Sala libre toda la semana')">
+    </app-horario-grilla>
+  </mat-card>
+} @else if (cargando) {
+  <div class="cargando">
+    <mat-spinner diameter="46"></mat-spinner>
+    <p>Cargando la ocupación de la sala...</p>
+  </div>
+} @else {
+  <div class="aviso">
+    <mat-icon>info</mat-icon>
+    <span>No hay salas activas para consultar.</span>
+  </div>
+}

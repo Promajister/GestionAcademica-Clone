@@ -37,6 +37,7 @@ import {
   CeldaGrilla,
   MovimientoCelda,
 } from './horario-grilla.component';
+import { HorarioOcupacionSemanalComponent } from '../horario-ocupacion-semanal/horario-ocupacion-semanal.component';
 
 export function formatoAlcanceLegible(bp: BloqueProtegidoDTO): string {
   switch (bp.alcance) {
@@ -115,6 +116,7 @@ interface GrillaVista {
     MatSlideToggleModule,
     MatSnackBarModule,
     HorarioGrillaComponent,
+    HorarioOcupacionSemanalComponent,
   ],
 })
 export class HorarioGrillaPageComponent implements OnInit {
@@ -140,7 +142,8 @@ export class HorarioGrillaPageComponent implements OnInit {
   docenteSeleccionado = 0; // 0: ninguno
   textoDocente = '';
   // CAL-F01: "horario" (grillas) o "salas" (salas libres por bloque)
-  vista: 'horario' | 'salas' = 'horario';
+  // HOR-63: "semana" (ocupación de una sala en una semana), con sus propios filtros
+  vista: 'horario' | 'salas' | 'semana' = 'horario';
   // En la vista de salas libres, ocultar las ocupadas
   soloLibres = false;
   // Con "Todos los semestres": semestre del año que se toma como principal, y las clases del otro
@@ -307,14 +310,14 @@ export class HorarioGrillaPageComponent implements OnInit {
     this.construirGrillas();
   }
 
-  // Carrera y Plan no aplican en las vistas por sala, por docente o de salas libres
+  // Carrera y Plan no aplican en las vistas por sala o por docente
   // La vista por sala, por docente y de salas libres son de un solo semestre del año
   get vistasDeUnSemestreBloqueadas(): boolean {
     return this.todosLosSemestres;
   }
 
   get filtrosDePlanBloqueados(): boolean {
-    return !!this.salaActual || this.todasLasSalas || !!this.docenteActual || this.vista === 'salas';
+    return !!this.salaActual || this.todasLasSalas || !!this.docenteActual;
   }
 
   // ---------- CAL-F01: salas libres por bloque ----------
@@ -351,6 +354,14 @@ export class HorarioGrillaPageComponent implements OnInit {
         return celda;
       }),
     }));
+  }
+
+  // Salas libres solo depende del semestre del año. Si cambia, en "Horario" quedan todos los
+  // niveles de ese semestre, porque el nivel que estaba elegido es del otro
+  cambiarPeriodoSalas(periodo: 1 | 2): void {
+    if (periodo === this.periodo) return;
+    this.semestreSeleccionado = periodo === 2 ? 'PARES' : 'IMPARES';
+    this.onPlanOSemestreChange();
   }
 
   // Abre el horario de una sala (CAL-F02) desde la vista de salas libres
