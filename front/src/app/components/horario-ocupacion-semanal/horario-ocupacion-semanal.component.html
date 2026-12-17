@@ -20,7 +20,17 @@
       </mat-form-field>
     </div>
 
+    <!-- HOR-108: navegación entre semanas, dentro de las fechas del semestre -->
     <div class="semanas">
+      <button
+        mat-icon-button
+        type="button"
+        class="btn-anterior"
+        aria-label="Semana anterior"
+        [disabled]="cargando || !datos?.semana?.anterior"
+        (click)="irA(datos!.semana.anterior)">
+        <mat-icon>chevron_left</mat-icon>
+      </button>
       <mat-form-field appearance="outline">
         <mat-label>Semana</mat-label>
         <mat-select [ngModel]="lunes" (ngModelChange)="irA($event)" [disabled]="!datos">
@@ -29,6 +39,15 @@
           }
         </mat-select>
       </mat-form-field>
+      <button
+        mat-icon-button
+        type="button"
+        class="btn-siguiente"
+        aria-label="Semana siguiente"
+        [disabled]="cargando || !datos?.semana?.siguiente"
+        (click)="irA(datos!.semana.siguiente)">
+        <mat-icon>chevron_right</mat-icon>
+      </button>
     </div>
   </mat-card-content>
 </mat-card>
