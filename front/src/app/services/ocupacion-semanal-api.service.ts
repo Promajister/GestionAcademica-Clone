@@ -29,10 +29,21 @@ export interface UsoClaseDTO extends UsoBaseDTO {
   estado: 'ACTIVO' | 'PROPUESTA' | 'BORRADOR' | null;
 }
 
-// Reserva de la sala que se repite cada semana
+// Reserva de la sala (bloque protegido), de todas las semanas o de una sola fecha
 export interface UsoReservaDTO extends UsoBaseDTO {
   tipo: 'RESERVA';
   nombre: string;
+  semanal: boolean;
+}
+
+// Bloque protegido de una sola fecha que no es de sala: no la ocupa, solo se informa
+export interface ActividadFechaDTO extends UsoBaseDTO {
+  nombre: string;
+  alcance: string;
+  codigo_carrera: string | null;
+  semestre: number | null;
+  contrato: string | null;
+  docente: string | null;
 }
 
 // Ocupación de una fecha. HOR-102 agregará aquí el motivo y el responsable
@@ -58,6 +69,8 @@ export interface OcupacionSemanalDTO {
   semana: SemanaDTO & { anterior: string | null; siguiente: string | null };
   dias: { dia: DiaSemana; fecha: string; en_semestre: boolean }[];
   usos: UsoSalaDTO[];
+  // Actividades de una sola fecha de esa semana (universidad, carrera, docentes...)
+  actividades: ActividadFechaDTO[];
   // Ocupaciones del sábado o domingo, que no caben en la grilla
   fin_de_semana: (Omit<UsoPuntualDTO, 'dia'> & { dia: 'SABADO' | 'DOMINGO' })[];
 }

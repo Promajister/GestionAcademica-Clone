@@ -8,7 +8,7 @@
       <div>
         <h1>Bloques Protegidos</h1>
         <p class="bp-subtitle">
-          Configuración de horarios reservados que no admiten asignación de clases (institucionales, por grupo, docentes y reservas de sala).
+          Horarios reservados que no admiten clases (institucionales, por grupo, docentes y reservas de sala) y actividades de una sola fecha.
         </p>
       </div>
     </div>
@@ -42,6 +42,15 @@
             @for (d of DIAS_LISTA; track d.dia) {
               <mat-option [value]="d.dia">{{ d.label }}</mat-option>
             }
+          </mat-select>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="filtro-field filtro-tipo">
+          <mat-label>Filtrar por frecuencia</mat-label>
+          <mat-select [(ngModel)]="filtroTipo" (selectionChange)="onFiltrosChange()">
+            <mat-option value="">Todos</mat-option>
+            <mat-option value="SEMANAL">Todas las semanas</mat-option>
+            <mat-option value="FECHA">Solo una fecha</mat-option>
           </mat-select>
         </mat-form-field>
       </div>
@@ -87,7 +96,11 @@
                 {{ formatoDestinatario(b) }}
               </td>
               <td class="td-horario">
-                <span class="horario-dia">{{ b.dia }}</span>
+                @if (b.fecha) {
+                  <span class="horario-dia horario-fecha">{{ fechaLarga(b.fecha) }}</span>
+                } @else {
+                  <span class="horario-dia">{{ b.dia }} <span class="semanal-pill">Semanal</span></span>
+                }
                 <span class="horario-horas">{{ b.hora_inicio }} – {{ b.hora_fin }} (B{{ b.bloque_inicio }}–B{{ b.bloque_fin }})</span>
               </td>
               <td class="td-actions">
@@ -213,7 +226,7 @@
           </mat-form-field>
         }
 
-        <!-- Sala (Para SALA): reserva semanal, ninguna clase la ocupa en ese horario -->
+        <!-- Sala (Para SALA): si es semanal, ninguna clase la ocupa en ese horario -->
         @if (alcance === 'SALA') {
           <mat-form-field appearance="outline" class="w-100 campo-sala">
             <mat-label>Sala reservada</mat-label>
@@ -224,23 +237,50 @@
                 </mat-option>
               }
             </mat-select>
-            <mat-hint>Se repite cada semana: no se ponen clases en esa sala y horario</mat-hint>
+            <mat-hint>
+              {{ frecuencia === 'FECHA'
+                ? 'Solo ese día: no cambia el horario de clases'
+                : 'Se repite cada semana: no se ponen clases en esa sala y horario' }}
+            </mat-hint>
           </mat-form-field>
         }
 
-        <!-- 3. Días de la semana (Checkboxes) -->
-        <div class="dias-section">
-          <label class="section-label">Días aplicables</label>
-          <div class="dias-checkboxes">
-            @for (d of DIAS_LISTA; track d.dia) {
-              <mat-checkbox
-                [(ngModel)]="diasCheck[d.dia]"
-                color="primary">
-                {{ d.label }}
-              </mat-checkbox>
-            }
-          </div>
+        <!-- 3. Se repite cada semana o es de una sola fecha -->
+        <div class="frecuencia-section">
+          <span class="section-label" id="bp-frecuencia">¿Cuándo?</span>
+          <mat-radio-group [(ngModel)]="frecuencia" aria-labelledby="bp-frecuencia" color="primary">
+            <mat-radio-button value="SEMANAL">Se repite todas las semanas</mat-radio-button>
+            <mat-radio-button value="FECHA">Solo una fecha</mat-radio-button>
+          </mat-radio-group>
         </div>
+
+        @if (frecuencia === 'FECHA') {
+          <mat-form-field appearance="outline" class="w-100 campo-fecha">
+            <mat-label>Fecha</mat-label>
+            <input matInput type="date" [(ngModel)]="fecha" required />
+            @if (fecha && !diaDeLaFecha) {
+              <mat-hint class="hint-warn">Debe ser de lunes a viernes</mat-hint>
+            } @else if (fecha) {
+              <mat-hint>{{ fechaLarga(fecha) }}</mat-hint>
+            } @else {
+              <mat-hint>De lunes a viernes. No cambia el horario de las demás semanas</mat-hint>
+            }
+          </mat-form-field>
+        } @else {
+          <!-- Días de la semana (Checkboxes) -->
+          <div class="dias-section">
+            <label class="section-label">Días aplicables</label>
+            <div class="dias-checkboxes">
+              @for (d of DIAS_LISTA; track d.dia) {
+                <mat-checkbox
+                  [(ngModel)]="diasCheck[d.dia]"
+                  color="primary">
+                  {{ d.label }}
+                </mat-checkbox>
+              }
+            </div>
+          </div>
+        }
 
         <!-- 4. Rango de Bloques con Atajos -->
         <div class="bloques-section">
@@ -320,7 +360,7 @@
       </div>
 
       <div class="preview-wrap">
-        <p class="grilla-hint">Arrastra un bloque registrado a otro día o bloque para moverlo. El bloque que estás creando aparece marcado como vista previa.</p>
+        <p class="grilla-hint">Arrastra un bloque registrado a otro día o bloque para moverlo. El bloque que estás creando aparece marcado como vista previa. Los de una sola fecha no van aquí: se ven en Grilla semanal → Por semana.</p>
         <app-horario-grilla
           modo="lectura"
           [celdas]="previewCeldas"
@@ -346,7 +386,7 @@
           <strong>"{{ bloquePorEliminar.nombre }}"</strong>?
         </p>
         <p class="modal-detail">
-          Horario: <strong>{{ bloquePorEliminar.dia }}</strong> bloques
+          Horario: <strong>{{ bloquePorEliminar.fecha ? fechaLarga(bloquePorEliminar.fecha) : bloquePorEliminar.dia }}</strong> bloques
           <strong>{{ bloquePorEliminar.bloque_inicio }}–{{ bloquePorEliminar.bloque_fin }}</strong>
           ({{ bloquePorEliminar.hora_inicio }}–{{ bloquePorEliminar.hora_fin }}).
         </p>

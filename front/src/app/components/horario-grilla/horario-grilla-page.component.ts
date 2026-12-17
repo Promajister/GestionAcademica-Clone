@@ -179,7 +179,8 @@ export class HorarioGrillaPageComponent implements OnInit {
   }
 
   private cargarReservasSala(): void {
-    this.horarioApi.getBloquesProtegidos({ alcance: 'SALA' }).subscribe({
+    // Solo las que se repiten: las de una fecha van en la vista "Por semana"
+    this.horarioApi.getBloquesProtegidos({ alcance: 'SALA', tipo: 'SEMANAL' }).subscribe({
       next: (r) => {
         this.reservasSala = r;
         this.construirGrillas();

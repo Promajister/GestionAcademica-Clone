@@ -129,6 +129,8 @@ export interface BloqueProtegidoDTO {
   alcance: AlcanceBloqueProtegidoUI;
   dia: DiaSemana;
   id_dia?: number;
+  // YYYY-MM-DD si es de una sola fecha; null si se repite cada semana
+  fecha: string | null;
   bloque_inicio: number;
   bloque_fin: number;
   bloques?: number[];
@@ -154,6 +156,8 @@ export interface CreateBloqueProtegidoPayload {
   alcance: AlcanceBloqueProtegidoUI;
   dias?: DiaSemana[];
   dia?: DiaSemana;
+  // Solo una fecha (YYYY-MM-DD, sin días); null o sin fecha: todas las semanas
+  fecha?: string | null;
   bloque_inicio: number;
   bloque_fin: number;
   codigo_carrera?: string;
@@ -401,6 +405,8 @@ export class HorarioApiService {
   getBloquesProtegidos(params?: {
     alcance?: string;
     dia?: string;
+    // SEMANAL: los de la semana tipo. FECHA: los de una sola fecha. Sin tipo: todos
+    tipo?: 'SEMANAL' | 'FECHA';
     codigo_carrera?: string;
     semestre?: number;
     id_usuario?: number;
@@ -409,6 +415,7 @@ export class HorarioApiService {
     let p = new HttpParams();
     if (params?.alcance) p = p.set('alcance', params.alcance);
     if (params?.dia) p = p.set('dia', params.dia);
+    if (params?.tipo) p = p.set('tipo', params.tipo);
     if (params?.codigo_carrera)
       p = p.set('codigo_carrera', params.codigo_carrera);
     if (params?.semestre != null)
@@ -460,8 +467,8 @@ export class HorarioApiService {
   updateBloqueProtegido(
     id: number,
     payload: Partial<CreateBloqueProtegidoPayload>,
-  ): Observable<BloqueProtegidoDTO> {
-    return this.http.patch<BloqueProtegidoDTO>(
+  ): Observable<{ mensaje: string; advertencias?: string[] }> {
+    return this.http.patch<{ mensaje: string; advertencias?: string[] }>(
       `${this.baseUrl}/bloques-protegidos/${id}`,
       payload,
     );

@@ -12,7 +12,9 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { Subject, catchError, map, of, switchMap } from 'rxjs';
 import { DiaSemana } from '../../services/horario-api.service';
 import { SalaDTO, SalasApiService } from '../../services/salas-api.service';
+import { formatoAlcanceTexto } from '../horario-bloques-protegidos/formato-protegido';
 import {
+  ActividadFechaDTO,
   OcupacionSemanalApiService,
   OcupacionSemanalDTO,
   SemanaDTO,
@@ -167,6 +169,27 @@ export class HorarioOcupacionSemanalComponent implements OnInit {
       .join('; ');
   }
 
+  // "Lunes 14 dic, 08:00 a 09:30 (B1–B2)"
+  cuandoEs(a: ActividadFechaDTO): string {
+    const dia = {
+      LUNES: 'Lunes',
+      MARTES: 'Martes',
+      MIERCOLES: 'Miércoles',
+      JUEVES: 'Jueves',
+      VIERNES: 'Viernes',
+    }[a.dia];
+    const bloques =
+      a.bloque_inicio === a.bloque_fin ? `B${a.bloque_inicio}` : `B${a.bloque_inicio}–B${a.bloque_fin}`;
+    return `${dia} ${fechaCorta(a.fecha)}, ${a.hora_inicio} a ${a.hora_fin} (${bloques})`;
+  }
+
+  alcanceDe(a: ActividadFechaDTO): string {
+    return formatoAlcanceTexto({
+      ...a,
+      profesor: a.docente ? { usuario: { nombre: a.docente } } : null,
+    });
+  }
+
   private mensajeDe(e: HttpErrorResponse, porDefecto: string): string {
     const m = e.error?.message;
     return Array.isArray(m) ? m.join('. ') : m || porDefecto;
@@ -224,7 +247,8 @@ export class HorarioOcupacionSemanalComponent implements OnInit {
 
   private tipoDe(u: UsoSalaDTO): TipoCeldaGrilla {
     if (u.tipo === 'CLASE') return u.origen === 'EXTERNA' ? 'CLASE_EXTERNA' : 'CLASE_PROPIA';
-    return u.tipo;
+    // Una reserva de una sola fecha se ve como las demás ocupaciones de ese día
+    return u.tipo === 'RESERVA' && !u.semanal ? 'PUNTUAL' : u.tipo;
   }
 
   private codigoDe(u: UsoClaseDTO): string {
@@ -238,6 +262,7 @@ export class HorarioOcupacionSemanalComponent implements OnInit {
 
   private resumenDe(u: UsoSalaDTO): string {
     if (u.tipo === 'CLASE') return `${this.codigoDe(u)} ${u.nombre}`;
-    return u.tipo === 'RESERVA' ? `Reserva semanal: ${u.nombre}` : this.nombreDe(u);
+    if (u.tipo === 'PUNTUAL') return this.nombreDe(u);
+    return `${u.semanal ? 'Reserva semanal' : 'Reserva de ese día'}: ${u.nombre}`;
   }
 }
