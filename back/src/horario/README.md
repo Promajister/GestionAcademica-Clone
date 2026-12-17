@@ -156,6 +156,6 @@ Al generar, las salas y docentes usados por **otros planes** (cualquier estado, 
 | Método | Ruta | Qué hace |
 |---|---|---|
 | GET | `/horario/emision/catalogos?periodo=` | Cursos, profesores y salas del período, con su número de clases |
-| GET | `/horario/emision?periodo=&tipo=CURSO|PROFESOR|SALA&id=&nivel=` | Datos de la hoja. `CURSO` es un semestre de un plan: `id` = `id_plan` y `nivel` = semestre de la malla |
+| GET | `/horario/emision?periodo=&tipo=&id=&nivel=` | Datos de la hoja. `tipo` es `CURSO`, `PROFESOR` o `SALA`. `CURSO` es un semestre de un plan: `id` = `id_plan` y `nivel` = semestre de la malla |
 
 Solo jefatura y secretaría. Las clases salen de `PropuestasService.clases()`, igual que en Grilla semanal. El PDF (carta horizontal, formato de la hoja del departamento) se arma en el front: `components/horario-emitir/hoja-horario.pdf.ts`.
