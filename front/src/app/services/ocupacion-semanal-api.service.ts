@@ -34,6 +34,8 @@ export interface UsoReservaDTO extends UsoBaseDTO {
   tipo: 'RESERVA';
   nombre: string;
   semanal: boolean;
+  // HOR-21: quién pidió la reserva de una sola fecha; null en las semanales
+  responsable: string | null;
 }
 
 // Bloque protegido de una sola fecha que no es de sala: no la ocupa, solo se informa

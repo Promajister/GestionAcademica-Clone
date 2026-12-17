@@ -239,7 +239,7 @@
             </mat-select>
             <mat-hint>
               {{ frecuencia === 'FECHA'
-                ? 'Solo ese día: no cambia el horario de clases'
+                ? 'Solo ese día: no se puede reservar si la sala tiene clase o ya está ocupada'
                 : 'Se repite cada semana: no se ponen clases en esa sala y horario' }}
             </mat-hint>
           </mat-form-field>
@@ -255,6 +255,15 @@
         </div>
 
         @if (frecuencia === 'FECHA') {
+          <!-- HOR-21: una reserva de sala de una sola fecha lleva responsable -->
+          @if (pideResponsable) {
+            <mat-form-field appearance="outline" class="w-100 campo-responsable">
+              <mat-label>Responsable</mat-label>
+              <input matInput [(ngModel)]="responsable" maxlength="80" required
+                placeholder="Ej: Prof. Ana Rojas" />
+              <mat-hint>Quién pide la sala (reunión, capacitación, ayudantía)</mat-hint>
+            </mat-form-field>
+          }
           <mat-form-field appearance="outline" class="w-100 campo-fecha">
             <mat-label>Fecha</mat-label>
             <input matInput type="date" [(ngModel)]="fecha" required />

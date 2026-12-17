@@ -234,6 +234,10 @@ export class HorarioOcupacionSemanalComponent implements OnInit {
       celda.docente = principal.docentes.join(', ') || undefined;
       celda.de_propuesta = principal.estado === 'PROPUESTA';
     }
+    // HOR-21: la reserva de una sola fecha muestra quién la pidió
+    if (principal.tipo === 'RESERVA' && principal.responsable) {
+      celda.docente = `Resp.: ${principal.responsable}`;
+    }
     if (otros.length) {
       celda.cruce = 'También: ' + otros.map((u) => this.resumenDe(u)).join(' / ');
       celda.cruceDetalle =
@@ -263,6 +267,7 @@ export class HorarioOcupacionSemanalComponent implements OnInit {
   private resumenDe(u: UsoSalaDTO): string {
     if (u.tipo === 'CLASE') return `${this.codigoDe(u)} ${u.nombre}`;
     if (u.tipo === 'PUNTUAL') return this.nombreDe(u);
-    return `${u.semanal ? 'Reserva semanal' : 'Reserva de ese día'}: ${u.nombre}`;
+    const resp = u.responsable ? ` (responsable: ${u.responsable})` : '';
+    return `${u.semanal ? 'Reserva semanal' : 'Reserva de ese día'}: ${u.nombre}${resp}`;
   }
 }
