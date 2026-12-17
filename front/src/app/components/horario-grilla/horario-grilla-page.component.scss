@@ -118,6 +118,11 @@
   }
 }
 
+// Salas libres: un solo filtro, sin estirarse a todo el ancho
+.selectors-grid--salas mat-form-field {
+  flex: 0 1 260px;
+}
+
 .selectors-summary {
   font-size: 13px;
   color: #64748b;

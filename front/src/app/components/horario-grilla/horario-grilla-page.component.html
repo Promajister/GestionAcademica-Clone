@@ -13,7 +13,7 @@
           <h1>Grilla Semanal de Horario</h1>
           <p>Revisa el horario del semestre por nivel, por sala o por docente, y las salas libres de cada bloque.</p>
 
-          <div class="hero__chips" *ngIf="vista !== 'semana'">
+          <div class="hero__chips" *ngIf="vista === 'horario'">
             <span class="chip" *ngIf="carreraSeleccionada">
               <mat-icon>school</mat-icon>
               <span>{{ carreraSeleccionada.codigo }} · {{ carreraSeleccionada.nombre }}</span>
@@ -37,7 +37,20 @@
   <!-- FILTROS -->
   <mat-card class="elev selectors-card">
     <mat-card-content class="selectors-bar">
-      <div class="selectors-grid" [style.display]="vista === 'semana' ? 'none' : null">
+      <!-- Salas libres considera todas las carreras, planes y niveles: solo se elige el semestre del año -->
+      @if (vista === 'salas') {
+        <div class="selectors-grid selectors-grid--salas">
+          <mat-form-field appearance="outline">
+            <mat-label>Semestre</mat-label>
+            <mat-select [ngModel]="periodo" (ngModelChange)="cambiarPeriodoSalas($event)">
+              <mat-option [value]="1">Primer semestre</mat-option>
+              <mat-option [value]="2">Segundo semestre</mat-option>
+            </mat-select>
+          </mat-form-field>
+        </div>
+      }
+
+      <div class="selectors-grid" [style.display]="vista === 'horario' ? null : 'none'">
         <mat-form-field appearance="outline">
           <mat-label>Carrera</mat-label>
           <mat-select
@@ -84,7 +97,7 @@
 
         <mat-form-field appearance="outline">
           <mat-label>Sala</mat-label>
-          <mat-select [(ngModel)]="salaSeleccionada" [disabled]="vista === 'salas' || vistasDeUnSemestreBloqueadas" (selectionChange)="onSalaChange()">
+          <mat-select [(ngModel)]="salaSeleccionada" [disabled]="vistasDeUnSemestreBloqueadas" (selectionChange)="onSalaChange()">
             <mat-option [value]="0">Sin filtro de sala</mat-option>
             <mat-option [value]="TODAS_LAS_SALAS">Todas las salas (una grilla por sala)</mat-option>
             @for (s of salas; track s.id_sala) {
@@ -99,7 +112,7 @@
           <input
             matInput
             placeholder="Buscar por nombre"
-            [disabled]="vista === 'salas' || vistasDeUnSemestreBloqueadas"
+            [disabled]="vistasDeUnSemestreBloqueadas"
             [ngModel]="textoDocente"
             (ngModelChange)="alEscribirDocente($event)"
             [matAutocomplete]="autoDocente" />
@@ -137,7 +150,9 @@
             Por semana
           </mat-button-toggle>
         </mat-button-toggle-group>
-        <span>{{ asignaturas.length }} asignaturas registradas</span>
+        @if (vista === 'horario') {
+          <span>{{ asignaturas.length }} asignaturas registradas</span>
+        }
         <button
           mat-flat-button
           color="primary"
