@@ -1,5 +1,6 @@
 import { Actividad } from '../propuestas/actividades';
 import {
+  actividadesDeFecha,
   diaDeFecha,
   diasDeSemana,
   hoyEnChile,
@@ -117,8 +118,8 @@ describe('usos de la sala en la semana (HOR-63 CA2)', () => {
     const r = usos('2026-08-17', {
       actividades: [clase()],
       reservas: [
-        { nombre: 'Consejo', dia: 'LUNES', id_bloque: 8 },
-        { nombre: 'Consejo', dia: 'LUNES', id_bloque: 7 },
+        { nombre: 'Consejo', dia: 'LUNES', id_bloque: 8, fecha: null },
+        { nombre: 'Consejo', dia: 'LUNES', id_bloque: 7, fecha: null },
       ],
       puntuales: [puntual('2026-08-21', 3)],
     });
@@ -159,6 +160,70 @@ describe('usos de la sala en la semana (HOR-63 CA2)', () => {
     expect(r.map((u) => [u.tipo, u.fecha])).toEqual([
       ['PUNTUAL', '2026-08-11'],
       ['CLASE', '2026-08-12'],
+    ]);
+  });
+
+  it('una reserva de una sola fecha aparece solo en su semana', () => {
+    const reservas = [1, 2].map((id_bloque) => ({
+      nombre: 'Capacitación',
+      dia: 'MARTES',
+      id_bloque,
+      fecha: new Date('2026-08-18T00:00:00.000Z'),
+    }));
+    expect(usos('2026-08-17', { reservas })).toMatchObject([
+      {
+        tipo: 'RESERVA',
+        semanal: false,
+        nombre: 'Capacitación',
+        fecha: '2026-08-18',
+        bloque_inicio: 1,
+        bloque_fin: 2,
+      },
+    ]);
+    expect(usos('2026-08-24', { reservas })).toEqual([]);
+  });
+
+  it('no une una reserva semanal con una de una fecha del mismo nombre', () => {
+    const r = usos('2026-08-17', {
+      reservas: [
+        { nombre: 'Consejo', dia: 'LUNES', id_bloque: 1, fecha: null },
+        {
+          nombre: 'Consejo',
+          dia: 'LUNES',
+          id_bloque: 2,
+          fecha: new Date('2026-08-17T00:00:00.000Z'),
+        },
+      ],
+    });
+    expect(r.map((u) => [u.bloque_inicio, u.bloque_fin])).toEqual([
+      [1, 1],
+      [2, 2],
+    ]);
+  });
+
+  it('las actividades de otros alcances se agrupan por fecha y destinatario', () => {
+    const fila = (fecha: string, id_bloque: number, semestre: number) => ({
+      nombre: 'Charla',
+      alcance: 'ESTUDIANTES',
+      codigo_carrera: '311',
+      semestre,
+      contrato: null,
+      docente: null,
+      fecha: new Date(`${fecha}T00:00:00.000Z`),
+      id_bloque,
+    });
+    const r = actividadesDeFecha([
+      fila('2026-08-20', 4, 2),
+      fila('2026-08-20', 3, 2),
+      fila('2026-08-20', 5, 4),
+      fila('2026-08-18', 1, 2),
+    ]);
+    expect(
+      r.map((a) => [a.dia, a.semestre, a.bloque_inicio, a.bloque_fin]),
+    ).toEqual([
+      ['MARTES', 2, 1, 1],
+      ['JUEVES', 2, 3, 4],
+      ['JUEVES', 4, 5, 5],
     ]);
   });
 

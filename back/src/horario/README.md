@@ -58,7 +58,7 @@ Dia, BloqueHorario 1─N Horario / HorarioExterno / BloqueProtegido / Disponibil
 | `HorarioExterno` (`horarios_externos`) | `id` (PK), `id_curso`, `id_dia`, `id_bloque`, `id_sala` (opcional), `sala_externa` (opcional). Bloques fijos y bloqueados de asignaturas externas. |
 | `Horario` (`horarios`) | `id_curso`, `id_sala`, `id_dia`, `id_bloque`, `estado` (`ACTIVO`/`PROPUESTA`/`BORRADOR`). PK (`id_sala`, `id_dia`, `id_bloque`, `estado`): dentro de un estado, una sala tiene un solo curso por bloque. `@@unique` (`id_curso`, `id_dia`, `id_bloque`, `estado`). El docente se obtiene por `curso → CargaDocente`; el nivel y el plan por `curso → malla`. |
 | `OcupacionPuntual` (`ocupaciones_puntuales`) | Clave compuesta (`id_bloque`, `id_sala`, `fecha`). Reservas de salas puntuales por fecha. |
-| `BloqueProtegido` (`bloques_protegidos`) | `id_bloque_protegido` (PK), `nombre`, `alcance` (UNIVERSIDAD, FACULTAD, CARRERA, ESTUDIANTES, PRACTICA_PREPRACTICA, ACADEMICOS, ACADEMICO_INDIVIDUAL, SALA), `id_dia`, `id_bloque`, destinatarios condicionales (`codigo_carrera`, `semestre`, `contrato`, `id_usuario`, `id_sala`). |
+| `BloqueProtegido` (`bloques_protegidos`) | `id_bloque_protegido` (PK), `nombre`, `alcance` (UNIVERSIDAD, FACULTAD, CARRERA, ESTUDIANTES, PRACTICA_PREPRACTICA, ACADEMICOS, ACADEMICO_INDIVIDUAL, SALA), `id_dia`, `id_bloque`, destinatarios condicionales (`codigo_carrera`, `semestre`, `contrato`, `id_usuario`, `id_sala`), `fecha?` (null: se repite cada semana; con fecha: solo ese día). |
 
 ## API
 
@@ -98,12 +98,12 @@ Prefijo global: `/api`. Respuestas de error con `message` en español.
 ### Bloques protegidos (DIS-F01)
 | Método | Ruta | Notas |
 |---|---|---|
-| GET | `/horario/bloques-protegidos?alcance=&dia=&codigo_carrera=&semestre=&id_usuario=&id_sala=` | Lista agrupada por rangos continuos `{ dia, bloque_inicio, bloque_fin, hora_inicio, hora_fin }` con datos de carrera, profesor y sala |
+| GET | `/horario/bloques-protegidos?tipo=&alcance=&dia=&codigo_carrera=&semestre=&id_usuario=&id_sala=` | Lista agrupada por rangos continuos `{ dia, bloque_inicio, bloque_fin, hora_inicio, hora_fin }` con `fecha` (YYYY-MM-DD o null) y datos de carrera, profesor y sala. `tipo`: `SEMANAL` o `FECHA`; sin tipo, todos |
 | GET | `/horario/bloques-protegidos/profesores` | Lista de docentes para el selector de destinatario individual |
-| GET | `/horario/bloques-protegidos/aplicables?codigo_carrera=&semestre=`, `?id_usuario=` o `?id_sala=` | Bloques protegidos aplicables a un grupo de estudiantes, a un académico o a una sala (sus reservas) |
+| GET | `/horario/bloques-protegidos/aplicables?codigo_carrera=&semestre=`, `?id_usuario=` o `?id_sala=` | Bloques protegidos aplicables a un grupo de estudiantes, a un académico o a una sala (sus reservas). Solo los semanales |
 | GET | `/horario/bloques-protegidos/:id` | Detalle de un bloque protegido individual |
-| POST | `/horario/bloques-protegidos` | `{ nombre, alcance, dias: ['MARTES', ...], bloque_inicio, bloque_fin, codigo_carrera?, semestre?, contrato?, id_usuario?, id_sala? }`. Expande días × bloques en transacción. 409 en duplicados. Con alcance `SALA` responde `advertencias` con las clases (vigentes, propuestas o en borrador) que ya están en la sala en esos bloques |
-| PATCH | `/horario/bloques-protegidos/:id` | Edición de un bloque protegido |
+| POST | `/horario/bloques-protegidos` | `{ nombre, alcance, dias: ['MARTES', ...] o fecha: 'YYYY-MM-DD', bloque_inicio, bloque_fin, codigo_carrera?, semestre?, contrato?, id_usuario?, id_sala? }`. Expande días × bloques en transacción. 409 en duplicados. Con alcance `SALA` responde `advertencias` con las clases (vigentes, propuestas o en borrador) que ya están en la sala en esos bloques |
+| PATCH | `/horario/bloques-protegidos/:id` | Con `bloque_inicio`, `bloque_fin`, `dias` o `fecha` edita el rango completo, con las validaciones del POST (`fecha: null` lo vuelve semanal). Sin ellos, solo los datos de esa fila |
 | DELETE | `/horario/bloques-protegidos/:id?grupo=true` | Si `grupo=true`, elimina el rango completo (mismo nombre, alcance, día y destinatario). Sin `grupo`, elimina la fila individual |
 
 **Reserva semanal de sala (alcance `SALA`, requiere `id_sala`):** una reunión fija (ej. consejo de departamento en la Sala multifunción). No afecta a estudiantes ni docentes; solo a la sala:
@@ -113,6 +113,11 @@ Prefijo global: `/api`. Respuestas de error con `message` en español.
 - un bloque externo o una ocupación puntual en ese día y bloque responde 409;
 - en Grilla semanal, "Salas libres" la muestra en naranjo y la vista por sala la muestra como bloque protegido.
 
+**De una sola fecha (`fecha`, de lunes a viernes; el día se deduce):** cualquier alcance. No son parte de la semana tipo: el generador, mover, la validación, `aplicables`, "Horario" y "Salas libres" los ignoran. Toda consulta nueva que arme la semana tipo debe usar `SOLO_SEMANALES` (`common/protegidos-fecha.ts`).
+- Con alcance `SALA` responde 409 si la sala ya tiene otra reserva (semanal o de esa fecha) o una ocupación puntual; si tiene una clase, solo lo informa en `advertencias`.
+- Una ocupación puntual sobre esa reserva responde 409.
+- En la vista "Por semana", los de la sala aparecen en su día y los de otros alcances se listan como actividades de esa semana.
+
 ### Ocupaciones de sala
 | Método | Ruta | Notas |
 |---|---|---|
@@ -120,7 +125,7 @@ Prefijo global: `/api`. Respuestas de error con `message` en español.
 | POST | `/horario/ocupaciones` | `{ fecha, bloque_inicio, bloque_fin, id_sala }`. 409 si choca con clase u ocupación |
 | GET | `/horario/ocupaciones/semana?id_sala=&periodo=&fecha=` | Ocupación de una sala en una semana (OCU-F03). `fecha`: cualquier día de la semana; si se omite, la semana actual o la más cercana del semestre. 400 fuera del semestre, 404 si la sala no existe |
 
-`/semana` responde `{ semestre, sala, semanas, semana: { numero, lunes, viernes, anterior, siguiente }, dias, usos, fin_de_semana }`. Cada uso tiene `tipo`: `CLASE` (por plan, horario vigente o propuesta guardada; nunca el borrador; y externas), `RESERVA` (bloque protegido de alcance `SALA`) o `PUNTUAL`. Si dos usos coinciden se entregan ambos. Lógica pura en `ocupaciones/ocupacion-semanal.ts`.
+`/semana` responde `{ semestre, sala, semanas, semana: { numero, lunes, viernes, anterior, siguiente }, dias, usos, actividades, fin_de_semana }`. Cada uso tiene `tipo`: `CLASE` (por plan, horario vigente o propuesta guardada; nunca el borrador; y externas), `RESERVA` (bloque protegido de alcance `SALA`; `semanal: false` si es solo de esa fecha) o `PUNTUAL`. `actividades`: bloques protegidos de una fecha de otros alcances, que no ocupan la sala. Si dos usos coinciden se entregan ambos. Lógica pura en `ocupaciones/ocupacion-semanal.ts`.
 
 Las fechas de cada semestre están en `common/semestres.ts` y son un **supuesto por confirmar** con el calendario académico oficial.
 

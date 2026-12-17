@@ -4,6 +4,7 @@ import {
   TipoContrato,
   TipoDia,
 } from '@prisma/client';
+import { SOLO_SEMANALES, vigentesEnFecha } from './protegidos-fecha';
 
 type Db = Prisma.TransactionClient;
 
@@ -79,7 +80,8 @@ export async function choqueConOcupaciones(
     }
   }
 
-  // 3. Reserva semanal de la sala (bloque protegido de alcance SALA)
+  // 3. Reserva de la sala (bloque protegido de alcance SALA): las semanales y, si se
+  // consulta una fecha, también las de esa sola fecha
   const idDiaReserva =
     p.id_dia ??
     (p.fecha ? ((p.fecha.getUTCDay() + 6) % 7) + 1 : undefined); // lunes = 1
@@ -90,11 +92,15 @@ export async function choqueConOcupaciones(
         id_sala: p.id_sala,
         id_dia: idDiaReserva,
         id_bloque: p.bloque_numero,
+        ...(p.fecha ? vigentesEnFecha(p.fecha) : SOLO_SEMANALES),
       },
       include: { dia: true },
     });
     if (reserva) {
-      return `La ${nombreSala} está reservada («${reserva.nombre}») el ${reserva.dia.nombre} bloque ${p.bloque_numero}`;
+      const cuando = reserva.fecha
+        ? `${reserva.dia.nombre} ${formatoFecha(reserva.fecha)}`
+        : reserva.dia.nombre;
+      return `La ${nombreSala} está reservada («${reserva.nombre}») el ${cuando} bloque ${p.bloque_numero}`;
     }
   }
 
@@ -185,6 +191,7 @@ export async function choqueConBloqueProtegido(
 
   return db.bloqueProtegido.findMany({
     where: {
+      ...SOLO_SEMANALES,
       id_dia: p.id_dia,
       id_bloque: { in: p.bloques },
       OR: condicionesAlcance,

@@ -10,6 +10,7 @@ import { PropuestasService } from '../propuestas/propuestas.service';
 import { QueryOcupacionSemanalDto } from './dto/query-ocupacion-semanal.dto';
 import {
   UsoPuntual,
+  actividadesDeFecha,
   aFechaUtc,
   diasDeSemana,
   hoyEnChile,
@@ -29,7 +30,7 @@ export class OcupacionSemanalService {
     private readonly propuestas: PropuestasService,
   ) {}
 
-  // HOR-106: clases, reservas semanales y ocupaciones puntuales de una sala en una semana.
+  // HOR-106: clases, reservas y ocupaciones puntuales de una sala en una semana.
   // Las clases salen de PropuestasService.clases(), como en Grilla semanal: por plan, el
   // horario vigente o la propuesta guardada (nunca el borrador), más las externas.
   async consultar(q: QueryOcupacionSemanalDto) {
@@ -51,22 +52,36 @@ export class OcupacionSemanalService {
       );
     }
 
-    const [reservas, puntuales] = await Promise.all([
+    const enLaSemana = {
+      gte: aFechaUtc(semana.lunes),
+      lt: aFechaUtc(sumarDias(semana.lunes, 7)),
+    };
+    const [reservas, actividadesFecha, puntuales] = await Promise.all([
       this.prisma.bloqueProtegido.findMany({
-        where: { alcance: AlcanceBloqueProtegido.SALA, id_sala: sala.id_sala },
+        where: {
+          alcance: AlcanceBloqueProtegido.SALA,
+          id_sala: sala.id_sala,
+          OR: [{ fecha: null }, { fecha: enLaSemana }],
+        },
         select: {
           nombre: true,
           id_bloque: true,
+          fecha: true,
           dia: { select: { nombre: true } },
         },
+      }),
+      // Los de una sola fecha de otros alcances no ocupan la sala: se informan aparte
+      this.prisma.bloqueProtegido.findMany({
+        where: {
+          alcance: { not: AlcanceBloqueProtegido.SALA },
+          fecha: enLaSemana,
+        },
+        include: { profesor: { include: { usuario: true } } },
       }),
       this.prisma.ocupacionPuntual.findMany({
         where: {
           id_sala: sala.id_sala,
-          fecha: {
-            gte: aFechaUtc(semana.lunes),
-            lt: aFechaUtc(sumarDias(semana.lunes, 7)),
-          },
+          fecha: enLaSemana,
         },
         select: { fecha: true, id_bloque: true },
       }),
@@ -95,10 +110,23 @@ export class OcupacionSemanalService {
           nombre: r.nombre,
           dia: r.dia.nombre,
           id_bloque: r.id_bloque,
+          fecha: r.fecha,
         })),
         puntuales: puntuales.filter((o) => o.fecha < sabado),
       }),
       fin_de_semana,
+      actividades: actividadesDeFecha(
+        actividadesFecha.map((a) => ({
+          nombre: a.nombre,
+          alcance: a.alcance,
+          codigo_carrera: a.codigo_carrera,
+          semestre: a.semestre,
+          contrato: a.contrato,
+          docente: a.profesor?.usuario.nombre ?? null,
+          fecha: a.fecha!,
+          id_bloque: a.id_bloque,
+        })),
+      ),
     };
   }
 }
