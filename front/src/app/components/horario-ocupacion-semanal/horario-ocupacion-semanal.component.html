@@ -71,6 +71,19 @@
       <span>La sala también tiene ocupaciones puntuales el fin de semana: {{ finDeSemana }}.</span>
     </div>
   }
+  @if (datos.actividades.length) {
+    <div class="aviso aviso--actividades">
+      <mat-icon>event_note</mat-icon>
+      <div>
+        <strong>Actividades de esta semana</strong> (no ocupan la sala)
+        <ul>
+          @for (a of datos.actividades; track $index) {
+            <li><strong>{{ a.nombre }}</strong> · {{ alcanceDe(a) }} · {{ cuandoEs(a) }}</li>
+          }
+        </ul>
+      </div>
+    </div>
+  }
   @if (hayPropuesta) {
     <div class="aviso">
       <mat-icon>pending_actions</mat-icon>

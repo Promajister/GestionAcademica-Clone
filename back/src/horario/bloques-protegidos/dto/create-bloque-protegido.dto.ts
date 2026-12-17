@@ -7,6 +7,7 @@ import {
   MaxLength,
   IsOptional,
   IsString,
+  Matches,
   Max,
   Min,
 } from 'class-validator';
@@ -36,6 +37,14 @@ export class CreateBloqueProtegidoDto {
   @IsOptional()
   @IsString()
   dia?: string;
+
+  // Solo una fecha (YYYY-MM-DD, de lunes a viernes): no se indican días, se deducen de ella.
+  // Sin fecha, el bloque se repite todas las semanas. Al editar, null lo vuelve semanal
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'La fecha debe tener formato YYYY-MM-DD',
+  })
+  fecha?: string | null;
 
   @IsInt({ message: 'bloque_inicio debe ser un número entero' })
   @Min(1, { message: 'El bloque de inicio debe ser entre 1 y 12' })

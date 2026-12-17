@@ -8,6 +8,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { MatCheckboxModule } from '@angular/material/checkbox';
+import { MatRadioModule } from '@angular/material/radio';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTooltipModule } from '@angular/material/tooltip';
@@ -26,40 +27,7 @@ import {
   CeldaGrilla,
   MovimientoCelda,
 } from '../horario-grilla/horario-grilla.component';
-
-export function formatoAlcanceTexto(bp: {
-  alcance: string;
-  codigo_carrera?: string | null;
-  semestre?: number | null;
-  contrato?: string | null;
-  profesor?: {
-    usuario?: { nombre: string } | null;
-  } | null;
-  sala?: { nombre: string } | null;
-}): string {
-  switch (bp.alcance) {
-    case 'UNIVERSIDAD':
-      return 'Universidad';
-    case 'FACULTAD':
-      return 'Facultad';
-    case 'CARRERA':
-      return `Carrera ${bp.codigo_carrera ?? ''}`.trim();
-    case 'ESTUDIANTES':
-      return `Estudiantes ${bp.codigo_carrera ?? ''} (${bp.semestre ?? ''}° sem)`.trim();
-    case 'PRACTICA_PREPRACTICA':
-      return `Práctica ${bp.semestre ?? ''}° semestre (${bp.codigo_carrera ?? ''})`.trim();
-    case 'ACADEMICOS':
-      return bp.contrato ? `Académicos (${bp.contrato})` : 'Todos los académicos';
-    case 'ACADEMICO_INDIVIDUAL':
-      return bp.profesor?.usuario?.nombre
-        ? `Docente: ${bp.profesor.usuario.nombre}`
-        : 'Académico individual';
-    case 'SALA':
-      return bp.sala?.nombre ? `Reserva: ${bp.sala.nombre}` : 'Reserva de sala';
-    default:
-      return bp.alcance;
-  }
-}
+import { diaDeFecha, fechaLarga, formatoAlcanceTexto } from './formato-protegido';
 
 @Component({
   standalone: true,
@@ -76,6 +44,7 @@ export function formatoAlcanceTexto(bp: {
     MatInputModule,
     MatSelectModule,
     MatCheckboxModule,
+    MatRadioModule,
     MatSnackBarModule,
     MatProgressSpinnerModule,
     MatTooltipModule,
@@ -99,6 +68,7 @@ export class HorarioBloquesProtegidosComponent implements OnInit {
   // Filtros de la lista
   filtroAlcance = '';
   filtroDia = '';
+  filtroTipo: '' | 'SEMANAL' | 'FECHA' = '';
 
   // Formulario
   mostrarFormulario = true;
@@ -109,6 +79,11 @@ export class HorarioBloquesProtegidosComponent implements OnInit {
   alcance: AlcanceBloqueProtegidoUI = 'UNIVERSIDAD';
   bloqueInicio = 5;
   bloqueFin = 6;
+
+  // Se repite todas las semanas en los días marcados, o es de una sola fecha (YYYY-MM-DD)
+  frecuencia: 'SEMANAL' | 'FECHA' = 'SEMANAL';
+  fecha = '';
+  readonly fechaLarga = fechaLarga;
 
   // Días
   diasCheck: Record<DiaSemana, boolean> = {
@@ -146,7 +121,7 @@ export class HorarioBloquesProtegidosComponent implements OnInit {
     { valor: 'PRACTICA_PREPRACTICA', label: 'Práctica / Prepráctica' },
     { valor: 'ACADEMICOS', label: 'Todos los académicos' },
     { valor: 'ACADEMICO_INDIVIDUAL', label: 'Académico individual' },
-    { valor: 'SALA', label: 'Reserva de sala (reunión fija)' },
+    { valor: 'SALA', label: 'Reserva de sala' },
   ];
 
   readonly SEMESTRES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
@@ -198,6 +173,7 @@ export class HorarioBloquesProtegidosComponent implements OnInit {
       .getBloquesProtegidos({
         alcance: this.filtroAlcance || undefined,
         dia: this.filtroDia || undefined,
+        tipo: this.filtroTipo || undefined,
       })
       .subscribe({
         next: (res) => {
@@ -231,10 +207,11 @@ export class HorarioBloquesProtegidosComponent implements OnInit {
     this.bloqueFin = 12;
   }
 
-  // Grilla: bloques registrados (se arrastran) más la vista previa del formulario
+  // Grilla: bloques que se repiten cada semana (se arrastran) más la vista previa del
+  // formulario. Los de una sola fecha no son parte de la semana tipo: solo van en la lista
   get previewCeldas(): CeldaGrilla[] {
     const registrados: CeldaGrilla[] = this.bloques
-      .filter((b) => b.id_bloque_protegido !== this.editandoId)
+      .filter((b) => !b.fecha && b.id_bloque_protegido !== this.editandoId)
       .map((b) => ({
         dia: b.dia,
         bloque_inicio: b.bloque_inicio,
@@ -288,12 +265,21 @@ export class HorarioBloquesProtegidosComponent implements OnInit {
     });
   }
 
+  // Día de la semana que se deduce de la fecha; null si falta o es fin de semana
+  get diaDeLaFecha(): DiaSemana | null {
+    return this.fecha ? diaDeFecha(this.fecha) : null;
+  }
+
+  // Días del formulario: los marcados o, con una sola fecha, el de esa fecha
+  private get diasElegidos(): DiaSemana[] {
+    if (this.frecuencia === 'FECHA') return this.diaDeLaFecha ? [this.diaDeLaFecha] : [];
+    return (Object.keys(this.diasCheck) as DiaSemana[]).filter((d) => this.diasCheck[d]);
+  }
+
   // Vista previa del bloque que se está creando o editando
   private celdasFormulario(): CeldaGrilla[] {
     const celdas: CeldaGrilla[] = [];
-    const diasSeleccionados = (
-      Object.keys(this.diasCheck) as DiaSemana[]
-    ).filter((d) => this.diasCheck[d]);
+    const diasSeleccionados = this.diasElegidos;
 
     const etiqueta = this.nombre.trim() || 'Bloque Protegido';
     const detalle = formatoAlcanceTexto({
@@ -312,7 +298,7 @@ export class HorarioBloquesProtegidosComponent implements OnInit {
         bloque_fin: this.bloqueFin,
         tipo: 'PROTEGIDO',
         etiqueta: `Vista previa: ${etiqueta}`,
-        detalle,
+        detalle: this.frecuencia === 'FECHA' ? `${detalle} · solo ${fechaLarga(this.fecha)}` : detalle,
         seleccionada: true,
       });
     }
@@ -328,15 +314,19 @@ export class HorarioBloquesProtegidosComponent implements OnInit {
       return;
     }
 
-    const dias = (Object.keys(this.diasCheck) as DiaSemana[]).filter(
-      (d) => this.diasCheck[d],
-    );
+    const dias = this.diasElegidos;
     if (dias.length === 0) {
-      this.snack.open('Selecciona al menos un día de la semana', 'Cerrar', {
-        duration: 3500,
-      });
+      const aviso =
+        this.frecuencia === 'SEMANAL'
+          ? 'Selecciona al menos un día de la semana'
+          : this.fecha
+            ? 'La fecha debe ser de lunes a viernes'
+            : 'Selecciona la fecha';
+      this.snack.open(aviso, 'Cerrar', { duration: 3500 });
       return;
     }
+    // Con una sola fecha no se envían días: el servidor los deduce
+    const cuando = this.frecuencia === 'FECHA' ? { fecha: this.fecha } : { fecha: null, dias };
 
     if (this.bloqueFin < this.bloqueInicio) {
       this.snack.open(
@@ -402,54 +392,7 @@ export class HorarioBloquesProtegidosComponent implements OnInit {
         .updateBloqueProtegido(this.editandoId, {
           nombre: this.nombre.trim(),
           alcance: this.alcance,
-          bloque_inicio: this.bloqueInicio,
-          bloque_fin: this.bloqueFin,
-          codigo_carrera:
-            this.alcance === 'CARRERA' ||
-            this.alcance === 'ESTUDIANTES' ||
-            this.alcance === 'PRACTICA_PREPRACTICA'
-              ? this.codigoCarrera
-              : undefined,
-          semestre:
-            this.alcance === 'ESTUDIANTES' ||
-            this.alcance === 'PRACTICA_PREPRACTICA'
-              ? Number(this.semestre)
-              : undefined,
-          contrato:
-            this.alcance === 'ACADEMICOS' && this.contrato
-              ? this.contrato
-              : undefined,
-          id_usuario:
-            this.alcance === 'ACADEMICO_INDIVIDUAL' && this.idUsuarioProfesor
-              ? this.idUsuarioProfesor
-              : undefined,
-          id_sala:
-            this.alcance === 'SALA' && this.idSala ? this.idSala : undefined,
-        })
-        .subscribe({
-          next: () => {
-            this.guardando = false;
-            this.snack.open(
-              'Bloque protegido actualizado correctamente',
-              'Cerrar',
-              { duration: 3000 },
-            );
-            this.limpiarFormulario();
-            this.cargarBloques();
-          },
-          error: (err) => {
-            this.guardando = false;
-            const msg =
-              err.error?.message || 'Error al actualizar el bloque protegido';
-            this.snack.open(msg, 'Cerrar', { duration: 5000 });
-          },
-        });
-    } else {
-      this.horarioApi
-        .createBloqueProtegido({
-          nombre: this.nombre.trim(),
-          alcance: this.alcance,
-          dias,
+          ...cuando,
           bloque_inicio: this.bloqueInicio,
           bloque_fin: this.bloqueFin,
           codigo_carrera:
@@ -477,15 +420,51 @@ export class HorarioBloquesProtegidosComponent implements OnInit {
         .subscribe({
           next: (r) => {
             this.guardando = false;
-            // Al reservar una sala, se avisa si ya hay clases de la propuesta en esos bloques
-            const avisos = r.advertencias ?? [];
-            this.snack.open(
-              avisos.length
-                ? `Reserva creada. Ojo: ${avisos.join('; ')}`
-                : 'Bloque protegido creado exitosamente',
-              'Cerrar',
-              { duration: avisos.length ? 12000 : 3000 },
-            );
+            this.avisarGuardado('Bloque protegido actualizado correctamente', r.advertencias);
+            this.limpiarFormulario();
+            this.cargarBloques();
+          },
+          error: (err) => {
+            this.guardando = false;
+            const msg =
+              err.error?.message || 'Error al actualizar el bloque protegido';
+            this.snack.open(msg, 'Cerrar', { duration: 5000 });
+          },
+        });
+    } else {
+      this.horarioApi
+        .createBloqueProtegido({
+          nombre: this.nombre.trim(),
+          alcance: this.alcance,
+          ...cuando,
+          bloque_inicio: this.bloqueInicio,
+          bloque_fin: this.bloqueFin,
+          codigo_carrera:
+            this.alcance === 'CARRERA' ||
+            this.alcance === 'ESTUDIANTES' ||
+            this.alcance === 'PRACTICA_PREPRACTICA'
+              ? this.codigoCarrera
+              : undefined,
+          semestre:
+            this.alcance === 'ESTUDIANTES' ||
+            this.alcance === 'PRACTICA_PREPRACTICA'
+              ? Number(this.semestre)
+              : undefined,
+          contrato:
+            this.alcance === 'ACADEMICOS' && this.contrato
+              ? this.contrato
+              : undefined,
+          id_usuario:
+            this.alcance === 'ACADEMICO_INDIVIDUAL' && this.idUsuarioProfesor
+              ? this.idUsuarioProfesor
+              : undefined,
+          id_sala:
+            this.alcance === 'SALA' && this.idSala ? this.idSala : undefined,
+        })
+        .subscribe({
+          next: (r) => {
+            this.guardando = false;
+            this.avisarGuardado('Bloque protegido creado exitosamente', r.advertencias);
             this.limpiarFormulario();
             this.cargarBloques();
           },
@@ -499,12 +478,24 @@ export class HorarioBloquesProtegidosComponent implements OnInit {
     }
   }
 
+  // Al reservar una sala, se avisa si ya hay clases en esos bloques
+  private avisarGuardado(mensaje: string, avisos: string[] = []): void {
+    this.snack.open(
+      avisos.length ? `Reserva guardada. Ojo: ${avisos.join('; ')}` : mensaje,
+      'Cerrar',
+      { duration: avisos.length ? 12000 : 3000 },
+    );
+  }
+
   editar(b: BloqueProtegidoDTO): void {
     this.editandoId = b.id_bloque_protegido;
     this.nombre = b.nombre;
     this.alcance = b.alcance;
     this.bloqueInicio = b.bloque_inicio;
     this.bloqueFin = b.bloque_fin;
+
+    this.frecuencia = b.fecha ? 'FECHA' : 'SEMANAL';
+    this.fecha = b.fecha ?? '';
 
     // Resetear días
     (Object.keys(this.diasCheck) as DiaSemana[]).forEach((d) => {
@@ -533,6 +524,8 @@ export class HorarioBloquesProtegidosComponent implements OnInit {
     this.alcance = 'UNIVERSIDAD';
     this.bloqueInicio = 5;
     this.bloqueFin = 6;
+    this.frecuencia = 'SEMANAL';
+    this.fecha = '';
     this.diasCheck = {
       LUNES: false,
       MARTES: true,
@@ -598,7 +591,7 @@ export class HorarioBloquesProtegidosComponent implements OnInit {
       case 'ACADEMICO_INDIVIDUAL':
         return b.profesor?.usuario?.nombre || `Docente #${b.id_usuario}`;
       case 'SALA':
-        return `${b.sala?.nombre || `Sala #${b.id_sala}`}: sin clases en ese horario`;
+        return `${b.sala?.nombre || `Sala #${b.id_sala}`}: ${b.fecha ? 'reservada ese día' : 'sin clases en ese horario'}`;
       default:
         return '—';
     }

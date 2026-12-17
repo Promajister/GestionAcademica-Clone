@@ -785,6 +785,7 @@ async function seedHorario() {
           alcance: b.alcance,
           id_dia: dia.id_dia,
           id_bloque: bloqueHorario.id_bloque,
+          fecha: null,
         },
       });
       if (!existente) {

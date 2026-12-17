@@ -1047,6 +1047,8 @@ model BloqueProtegido {
   contrato            TipoContrato?
   id_usuario          Int?
   id_sala             Int?
+  // null: se repite cada semana. Con fecha: solo ese día (id_dia es su día de la semana)
+  fecha               DateTime?              @db.Date
 
   dia      Dia           @relation(fields: [id_dia], references: [id_dia], onDelete: Cascade)
   bloque   BloqueHorario @relation(fields: [id_bloque], references: [id_bloque], onDelete: Cascade)
@@ -1055,6 +1057,7 @@ model BloqueProtegido {
   sala     Sala?         @relation(fields: [id_sala], references: [id_sala], onDelete: Cascade)
 
   @@index([id_dia, id_bloque])
+  @@index([fecha])
   @@map("bloques_protegidos")
 }
 

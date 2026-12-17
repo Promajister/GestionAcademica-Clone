@@ -141,10 +141,12 @@ export interface UsoClase extends UsoBase {
   estado: EstadoActividad | null;
 }
 
-// Reserva semanal de la sala (bloque protegido de alcance SALA)
+// Reserva de la sala (bloque protegido de alcance SALA)
 export interface UsoReserva extends UsoBase {
   tipo: 'RESERVA';
   nombre: string;
+  // true: se repite cada semana; false: solo esa fecha
+  semanal: boolean;
 }
 
 // Ocupación de una fecha. HOR-102 agregará aquí el motivo y el responsable
@@ -201,6 +203,58 @@ export function usosPuntuales(
   );
 }
 
+// Bloque protegido de una sola fecha que no es reserva de sala (ej. una actividad de la
+// carrera): no ocupa la sala, se informa aparte
+export interface ActividadFecha extends UsoBase {
+  nombre: string;
+  alcance: string;
+  codigo_carrera: string | null;
+  semestre: number | null;
+  contrato: string | null;
+  docente: string | null;
+}
+
+export function actividadesDeFecha(
+  filas: (Omit<
+    ActividadFecha,
+    | 'dia'
+    | 'fecha'
+    | 'bloque_inicio'
+    | 'bloque_fin'
+    | 'hora_inicio'
+    | 'hora_fin'
+  > & { fecha: Date; id_bloque: number })[],
+): ActividadFecha[] {
+  const clave = (f: (typeof filas)[number]) =>
+    [
+      aTexto(f.fecha),
+      f.nombre,
+      f.alcance,
+      f.codigo_carrera,
+      f.semestre,
+      f.contrato,
+      f.docente,
+    ].join('|');
+  return agruparBloques(filas, clave)
+    .map(({ fila, inicio, fin }) => ({
+      nombre: fila.nombre,
+      alcance: fila.alcance,
+      codigo_carrera: fila.codigo_carrera,
+      semestre: fila.semestre,
+      contrato: fila.contrato,
+      docente: fila.docente,
+      dia: diaDeFecha(aTexto(fila.fecha)),
+      fecha: aTexto(fila.fecha),
+      bloque_inicio: inicio,
+      bloque_fin: fin,
+      ...horas(inicio, fin),
+    }))
+    .sort(
+      (a, b) =>
+        a.fecha.localeCompare(b.fecha) || a.bloque_inicio - b.bloque_inicio,
+    );
+}
+
 const ORDEN_TIPO = { CLASE: 0, RESERVA: 1, PUNTUAL: 2 } as const;
 
 // HOR-63 CA2: todo lo que ocupa la sala esa semana. Si dos usos coinciden en un bloque se
@@ -209,7 +263,13 @@ export function usosDeLaSemana(p: {
   id_sala: number;
   dias: DiaDeSemana[];
   actividades: Actividad[];
-  reservas: { nombre: string; dia: string; id_bloque: number }[];
+  // fecha null: se repite cada semana
+  reservas: {
+    nombre: string;
+    dia: string;
+    id_bloque: number;
+    fecha: Date | null;
+  }[];
   puntuales: { fecha: Date; id_bloque: number }[];
 }): UsoSala[] {
   const porDia = new Map<string, DiaDeSemana>(p.dias.map((d) => [d.dia, d]));
@@ -238,8 +298,12 @@ export function usosDeLaSemana(p: {
     });
 
   const reservas = agruparBloques(
-    p.reservas.filter((r) => porDia.has(r.dia)),
-    (r) => `${r.dia}|${r.nombre}`,
+    p.reservas.filter(
+      (r) =>
+        porDia.has(r.dia) &&
+        (!r.fecha || porDia.get(r.dia)!.fecha === aTexto(r.fecha)),
+    ),
+    (r) => `${r.dia}|${r.fecha ? 'fecha' : 'semanal'}|${r.nombre}`,
   ).map(({ fila, inicio, fin }): UsoReserva => {
     const d = porDia.get(fila.dia)!;
     return {
@@ -250,6 +314,7 @@ export function usosDeLaSemana(p: {
       bloque_fin: fin,
       ...horas(inicio, fin),
       nombre: fila.nombre,
+      semanal: !fila.fecha,
     };
   });
 

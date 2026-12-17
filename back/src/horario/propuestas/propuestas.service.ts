@@ -19,6 +19,7 @@ import { PrismaService } from 'prisma/prisma.service';
 import { PlanPeriodoDto } from './dto/plan-periodo.dto';
 import { PeriodoDto, ValidacionDto } from './dto/clases-periodo.dto';
 import { MoverSesionDto } from './dto/mover-sesion.dto';
+import { SOLO_SEMANALES } from '../common/protegidos-fecha';
 import {
   OcupacionMover,
   choqueAlMover,
@@ -542,7 +543,11 @@ export class PropuestasService {
         include: { sala: true, curso: { include: { asignatura: true, malla: true } } },
       }),
       this.prisma.bloqueProtegido.findMany({
-        where: { alcance: AlcanceBloqueProtegido.SALA, id_sala: { not: null } },
+        where: {
+          ...SOLO_SEMANALES,
+          alcance: AlcanceBloqueProtegido.SALA,
+          id_sala: { not: null },
+        },
         include: { sala: true },
       }),
     ]);
@@ -875,6 +880,7 @@ export class PropuestasService {
   // Bloques protegidos de lunes a viernes, en el formato de los validadores
   private async protegidosEntrada() {
     const protegidos = await this.prisma.bloqueProtegido.findMany({
+      where: SOLO_SEMANALES,
       include: { dia: true },
     });
     return protegidos
@@ -1012,6 +1018,7 @@ export class PropuestasService {
     // 3. Bloques protegidos (se cargan una vez y se evalúan en memoria,
     //    con las mismas reglas de alcance que `choques.ts`)
     const protegidos = await this.prisma.bloqueProtegido.findMany({
+      where: SOLO_SEMANALES,
       include: { dia: true },
     });
     for (const bp of protegidos) {

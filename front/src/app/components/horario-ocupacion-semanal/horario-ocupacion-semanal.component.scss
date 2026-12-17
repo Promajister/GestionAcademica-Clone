@@ -28,6 +28,18 @@
     flex-shrink: 0;
   }
 
+  &--actividades {
+    align-items: flex-start;
+    border-color: #f9a8d4;
+    background: #fdf2f8;
+    color: #831843;
+
+    ul {
+      margin: 4px 0 0;
+      padding-left: 18px;
+    }
+  }
+
   &--error {
     border-color: #fecaca;
     background: #fef2f2;

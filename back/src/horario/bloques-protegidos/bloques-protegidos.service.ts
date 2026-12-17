@@ -18,6 +18,12 @@ import { QueryBloqueProtegidoDto } from './dto/query-bloque-protegido.dto';
 import { QueryAplicablesDto } from './dto/query-aplicables.dto';
 import { MoverBloqueProtegidoDto } from './dto/mover-bloque-protegido.dto';
 import { bloquePorNumero, mismaJornada, rangoBloques } from '../common/grilla';
+import { formatoFecha } from '../common/choques';
+import {
+  SOLO_SEMANALES,
+  leerFechaProtegido,
+  vigentesEnFecha,
+} from '../common/protegidos-fecha';
 
 type Tx = Prisma.TransactionClient;
 
@@ -40,6 +46,8 @@ export interface BloqueProtegidoAgrupado {
   alcance: AlcanceBloqueProtegido;
   dia: string;
   id_dia: number;
+  // YYYY-MM-DD si es de una sola fecha; null si se repite cada semana
+  fecha: string | null;
   bloque_inicio: number;
   bloque_fin: number;
   bloques: number[];
@@ -59,6 +67,9 @@ export interface BloqueProtegidoAgrupado {
   } | null;
 }
 
+const mismaFecha = (a: Date | null, b: Date | null) =>
+  (a?.getTime() ?? null) === (b?.getTime() ?? null);
+
 @Injectable()
 export class BloquesProtegidosService {
   constructor(private prisma: PrismaService) {}
@@ -67,7 +78,10 @@ export class BloquesProtegidosService {
   private agrupar(
     filas: BloqueProtegidoConRelaciones[],
   ): BloqueProtegidoAgrupado[] {
+    // Primero los semanales; después los de una sola fecha, en orden de fecha
     const ordenadas = [...filas].sort((a, b) => {
+      const porFecha = (a.fecha?.getTime() ?? 0) - (b.fecha?.getTime() ?? 0);
+      if (porFecha) return porFecha;
       if (a.id_dia !== b.id_dia) return a.id_dia - b.id_dia;
       if (a.nombre !== b.nombre) return a.nombre.localeCompare(b.nombre);
       if (a.alcance !== b.alcance) return a.alcance.localeCompare(b.alcance);
@@ -93,6 +107,9 @@ export class BloquesProtegidosService {
       x: BloqueProtegidoConRelaciones,
       y: BloqueProtegidoConRelaciones,
     ) =>
+      mismaFecha(x.fecha, y.fecha) &&
+      // Los de una fecha no se unen sobre la colación, así cada tramo se puede editar
+      (!y.fecha || mismaJornada(x.id_bloque, y.id_bloque)) &&
       x.id_dia === y.id_dia &&
       x.nombre === y.nombre &&
       x.alcance === y.alcance &&
@@ -138,6 +155,7 @@ export class BloquesProtegidosService {
       alcance: primero.alcance,
       dia: primero.dia?.nombre ?? '',
       id_dia: primero.id_dia,
+      fecha: primero.fecha ? formatoFecha(primero.fecha) : null,
       bloque_inicio: primero.id_bloque,
       bloque_fin: ultimo.id_bloque,
       bloques: items.map((i) => i.id_bloque),
@@ -176,6 +194,7 @@ export class BloquesProtegidosService {
   ): Promise<BloqueProtegidoAgrupado[]> {
     const where: Prisma.BloqueProtegidoWhereInput = {};
 
+    if (q.tipo) where.fecha = q.tipo === 'FECHA' ? { not: null } : null;
     if (q.alcance) where.alcance = q.alcance;
     if (q.dia) where.dia = { nombre: q.dia as TipoDia };
     if (q.codigo_carrera) where.codigo_carrera = q.codigo_carrera;
@@ -201,6 +220,7 @@ export class BloquesProtegidosService {
   }
 
   // ---------- GET /horario/bloques-protegidos/aplicables ----------
+  // Los de la semana tipo: no incluye los de una sola fecha
   async findAplicables(
     q: QueryAplicablesDto,
   ): Promise<BloqueProtegidoAgrupado[]> {
@@ -265,7 +285,7 @@ export class BloquesProtegidosService {
     }
 
     const filas = await this.prisma.bloqueProtegido.findMany({
-      where: { OR: condicionesAlcance },
+      where: { ...SOLO_SEMANALES, OR: condicionesAlcance },
       include: {
         dia: true,
         bloque: true,
@@ -310,147 +330,242 @@ export class BloquesProtegidosService {
     if (!bloque) {
       throw new NotFoundException('Bloque protegido no encontrado');
     }
-    return bloque;
+    return this.conFechaTexto(bloque);
+  }
+
+  // Como texto, para que el interceptor global de fechas no corra el día
+  private conFechaTexto<T extends { fecha: Date | null }>(fila: T) {
+    return { ...fila, fecha: fila.fecha ? formatoFecha(fila.fecha) : null };
   }
 
   // ---------- POST /horario/bloques-protegidos ----------
   async create(dto: CreateBloqueProtegidoDto) {
     return this.prisma.$transaction(async (tx) => {
-      // 1. Validar rango de bloques
-      if (dto.bloque_fin < dto.bloque_inicio) {
+      const r = await this.registrar(tx, dto);
+      return { mensaje: 'Bloques protegidos creados correctamente', ...r };
+    });
+  }
+
+  // Valida e inserta un bloque protegido, semanal (días × bloques) o de una sola fecha
+  private async registrar(tx: Tx, dto: CreateBloqueProtegidoDto) {
+    // 1. Validar rango de bloques
+    if (dto.bloque_fin < dto.bloque_inicio) {
+      throw new BadRequestException(
+        'bloque_fin no puede ser menor que bloque_inicio',
+      );
+    }
+    if (
+      dto.bloque_inicio < 1 ||
+      dto.bloque_inicio > 12 ||
+      dto.bloque_fin < 1 ||
+      dto.bloque_fin > 12
+    ) {
+      throw new BadRequestException(
+        'Los bloques deben estar en el rango de 1 a 12',
+      );
+    }
+    if (!mismaJornada(dto.bloque_inicio, dto.bloque_fin)) {
+      throw new BadRequestException(
+        'Un rango no puede cruzar la colación entre los bloques 6 y 7',
+      );
+    }
+
+    // 2. Normalizar días; con fecha, el día se deduce de ella
+    let fecha: Date | null = null;
+    let diasNombres = (
+      dto.dias && dto.dias.length > 0 ? dto.dias : dto.dia ? [dto.dia] : []
+    ).map((d) => d.trim().toUpperCase());
+
+    if (dto.fecha) {
+      if (diasNombres.length > 0) {
         throw new BadRequestException(
-          'bloque_fin no puede ser menor que bloque_inicio',
+          'Un bloque de una sola fecha no lleva días: se deducen de la fecha',
         );
       }
-      if (
-        dto.bloque_inicio < 1 ||
-        dto.bloque_inicio > 12 ||
-        dto.bloque_fin < 1 ||
-        dto.bloque_fin > 12
-      ) {
+      const leida = leerFechaProtegido(dto.fecha);
+      if ('error' in leida) throw new BadRequestException(leida.error);
+      fecha = leida.fecha;
+      diasNombres = [leida.dia];
+    }
+
+    if (diasNombres.length === 0) {
+      throw new BadRequestException('Debe indicar al menos un día');
+    }
+
+    const diasValidosPermitidos = [
+      'LUNES',
+      'MARTES',
+      'MIERCOLES',
+      'JUEVES',
+      'VIERNES',
+    ];
+    for (const d of diasNombres) {
+      if (!diasValidosPermitidos.includes(d)) {
         throw new BadRequestException(
-          'Los bloques deben estar en el rango de 1 a 12',
+          `Día no válido o no permitido: ${d}. Solo se permiten días de lunes a viernes`,
         );
       }
-      if (!mismaJornada(dto.bloque_inicio, dto.bloque_fin)) {
-        throw new BadRequestException(
-          'Un rango no puede cruzar la colación entre los bloques 6 y 7',
-        );
-      }
+    }
 
-      // 2. Normalizar días
-      const diasNombres = (
-        dto.dias && dto.dias.length > 0 ? dto.dias : dto.dia ? [dto.dia] : []
-      ).map((d) => d.trim().toUpperCase());
+    const diasEncontrados = await tx.dia.findMany({
+      where: { nombre: { in: diasNombres as TipoDia[] } },
+    });
+    if (diasEncontrados.length !== diasNombres.length) {
+      throw new BadRequestException(
+        'Uno o más días especificados no existen en el sistema',
+      );
+    }
 
-      if (diasNombres.length === 0) {
-        throw new BadRequestException('Debe indicar al menos un día');
-      }
+    // 3. Validar destinatarios según el alcance
+    await this.validarDestinatario(tx, dto);
 
-      const diasValidosPermitidos = [
-        'LUNES',
-        'MARTES',
-        'MIERCOLES',
-        'JUEVES',
-        'VIERNES',
-      ];
-      for (const d of diasNombres) {
-        if (!diasValidosPermitidos.includes(d)) {
-          throw new BadRequestException(
-            `Día no válido o no permitido: ${d}. Solo se permiten días de lunes a viernes`,
-          );
-        }
-      }
-
-      const diasEncontrados = await tx.dia.findMany({
-        where: { nombre: { in: diasNombres as TipoDia[] } },
-      });
-      if (diasEncontrados.length !== diasNombres.length) {
-        throw new BadRequestException(
-          'Uno o más días especificados no existen en el sistema',
-        );
-      }
-
-      // 3. Validar destinatarios según el alcance
-      await this.validarDestinatario(tx, dto);
-
-      // 4. Validar colisión / duplicado exacto
-      const bloquesNums = rangoBloques(dto.bloque_inicio, dto.bloque_fin);
-      for (const dia of diasEncontrados) {
-        for (const bNum of bloquesNums) {
-          const duplicado = await tx.bloqueProtegido.findFirst({
-            where: {
-              id_dia: dia.id_dia,
-              id_bloque: bNum,
-              nombre: dto.nombre,
-              alcance: dto.alcance,
-              codigo_carrera: dto.codigo_carrera ?? null,
-              semestre: dto.semestre ?? null,
-              contrato: dto.contrato ?? null,
-              id_usuario: dto.id_usuario ?? null,
-              id_sala: dto.id_sala ?? null,
-            },
-          });
-          if (duplicado) {
-            throw new ConflictException(
-              `Ya existe un bloque protegido idéntico para ${dia.nombre} bloque ${bNum}`,
-            );
-          }
-        }
-      }
-
-      // 5. Expandir días × bloques e insertar
-      const registrosAInsertar: Prisma.BloqueProtegidoCreateManyInput[] = [];
-      for (const dia of diasEncontrados) {
-        for (const bNum of bloquesNums) {
-          registrosAInsertar.push({
-            nombre: dto.nombre,
-            alcance: dto.alcance,
+    // 4. Validar colisión / duplicado exacto (en fechas distintas no es duplicado)
+    const bloquesNums = rangoBloques(dto.bloque_inicio, dto.bloque_fin);
+    const cuando = (dia: string) =>
+      fecha ? `${dia} ${formatoFecha(fecha)}` : dia;
+    for (const dia of diasEncontrados) {
+      for (const bNum of bloquesNums) {
+        const duplicado = await tx.bloqueProtegido.findFirst({
+          where: {
             id_dia: dia.id_dia,
             id_bloque: bNum,
+            fecha,
+            nombre: dto.nombre,
+            alcance: dto.alcance,
             codigo_carrera: dto.codigo_carrera ?? null,
             semestre: dto.semestre ?? null,
             contrato: dto.contrato ?? null,
             id_usuario: dto.id_usuario ?? null,
             id_sala: dto.id_sala ?? null,
-          });
+          },
+        });
+        if (duplicado) {
+          throw new ConflictException(
+            `Ya existe un bloque protegido idéntico para ${cuando(dia.nombre)} bloque ${bNum}`,
+          );
         }
       }
+    }
 
-      await tx.bloqueProtegido.createMany({
-        data: registrosAInsertar,
-      });
+    const reservaSala =
+      dto.alcance === AlcanceBloqueProtegido.SALA && dto.id_sala
+        ? dto.id_sala
+        : null;
+    if (reservaSala && fecha) {
+      await this.rechazarSalaOcupada(
+        tx,
+        reservaSala,
+        fecha,
+        diasEncontrados[0].id_dia,
+        bloquesNums,
+      );
+    }
 
-      const advertencias =
-        dto.alcance === AlcanceBloqueProtegido.SALA && dto.id_sala
-          ? await this.clasesEnReserva(
-              tx,
-              dto.id_sala,
-              diasEncontrados.map((d) => d.id_dia),
-              bloquesNums,
-            )
-          : [];
+    // 5. Expandir días × bloques e insertar
+    const registrosAInsertar: Prisma.BloqueProtegidoCreateManyInput[] = [];
+    for (const dia of diasEncontrados) {
+      for (const bNum of bloquesNums) {
+        registrosAInsertar.push({
+          nombre: dto.nombre,
+          alcance: dto.alcance,
+          id_dia: dia.id_dia,
+          id_bloque: bNum,
+          fecha,
+          codigo_carrera: dto.codigo_carrera ?? null,
+          semestre: dto.semestre ?? null,
+          contrato: dto.contrato ?? null,
+          id_usuario: dto.id_usuario ?? null,
+          id_sala: dto.id_sala ?? null,
+        });
+      }
+    }
 
-      return {
-        mensaje: 'Bloques protegidos creados correctamente',
-        advertencias,
-        total_creados: registrosAInsertar.length,
-        nombre: dto.nombre,
-        alcance: dto.alcance,
-        dias: diasNombres,
-        bloque_inicio: dto.bloque_inicio,
-        bloque_fin: dto.bloque_fin,
-      };
+    await tx.bloqueProtegido.createMany({
+      data: registrosAInsertar,
     });
+
+    const advertencias = reservaSala
+      ? await this.clasesEnReserva(
+          tx,
+          reservaSala,
+          diasEncontrados.map((d) => d.id_dia),
+          bloquesNums,
+          fecha,
+        )
+      : [];
+
+    return {
+      advertencias,
+      total_creados: registrosAInsertar.length,
+      nombre: dto.nombre,
+      alcance: dto.alcance,
+      dias: diasNombres,
+      fecha: fecha ? formatoFecha(fecha) : null,
+      bloque_inicio: dto.bloque_inicio,
+      bloque_fin: dto.bloque_fin,
+    };
+  }
+
+  // Una reserva de una sola fecha no puede pisar otra reserva (semanal o de ese día) ni una
+  // ocupación puntual. Con una clase solo se avisa, igual que en las reservas semanales
+  private async rechazarSalaOcupada(
+    tx: Tx,
+    id_sala: number,
+    fecha: Date,
+    id_dia: number,
+    bloques: number[],
+  ) {
+    const reserva = await tx.bloqueProtegido.findFirst({
+      where: {
+        alcance: AlcanceBloqueProtegido.SALA,
+        id_sala,
+        id_dia,
+        id_bloque: { in: bloques },
+        ...vigentesEnFecha(fecha),
+      },
+      orderBy: { id_bloque: 'asc' },
+    });
+    if (reserva) {
+      throw new ConflictException(
+        `La sala ya está reservada («${reserva.nombre}», ${reserva.fecha ? 'solo ese día' : 'todas las semanas'}) el ${formatoFecha(fecha)} bloque ${reserva.id_bloque}`,
+      );
+    }
+    const puntual = await tx.ocupacionPuntual.findFirst({
+      where: { id_sala, fecha, id_bloque: { in: bloques } },
+      orderBy: { id_bloque: 'asc' },
+    });
+    if (puntual) {
+      throw new ConflictException(
+        `La sala tiene una ocupación puntual el ${formatoFecha(fecha)} bloque ${puntual.id_bloque}`,
+      );
+    }
   }
 
   // ---------- PATCH /horario/bloques-protegidos/:id ----------
+  // Con rango, días o fecha se edita el bloque completo como se ve en la lista (todas sus
+  // filas seguidas). Sin ellos, solo los datos de la fila indicada
   async update(id: number, dto: UpdateBloqueProtegidoDto) {
     const bloque = await this.prisma.bloqueProtegido.findUnique({
       where: { id_bloque_protegido: id },
+      include: { dia: true },
     });
     if (!bloque) {
       throw new NotFoundException('Bloque protegido no encontrado');
+    }
+
+    if (
+      dto.bloque_inicio !== undefined ||
+      dto.bloque_fin !== undefined ||
+      dto.fecha !== undefined ||
+      dto.dias?.length ||
+      dto.dia
+    ) {
+      return this.editarRango(bloque, dto);
+    }
+    if (bloque.fecha && dto.id_dia !== undefined) {
+      throw new BadRequestException(
+        'El día de un bloque de una sola fecha se cambia con su fecha',
+      );
     }
 
     const data: Prisma.BloqueProtegidoUncheckedUpdateInput = {};
@@ -465,7 +580,7 @@ export class BloquesProtegidosService {
     if (dto.id_usuario !== undefined) data.id_usuario = dto.id_usuario;
     if (dto.id_sala !== undefined) data.id_sala = dto.id_sala;
 
-    return this.prisma.bloqueProtegido.update({
+    const fila = await this.prisma.bloqueProtegido.update({
       where: { id_bloque_protegido: id },
       data,
       include: {
@@ -478,6 +593,103 @@ export class BloquesProtegidosService {
         sala: true,
       },
     });
+    return this.conFechaTexto(fila);
+  }
+
+  // Reemplaza las filas del bloque por las del formulario, con las mismas validaciones que
+  // al crearlo. Permite pasar de semanal a una sola fecha y al revés
+  private async editarRango(
+    bloque: Prisma.BloqueProtegidoGetPayload<{ include: { dia: true } }>,
+    dto: UpdateBloqueProtegidoDto,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const filas = await this.filasSeguidas(tx, bloque);
+      const fecha =
+        dto.fecha !== undefined
+          ? dto.fecha
+          : bloque.fecha
+            ? formatoFecha(bloque.fecha)
+            : null;
+      const dias = dto.dias?.length ? dto.dias : dto.dia ? [dto.dia] : null;
+      // Si cambia el alcance, el destinatario es el que viene con él
+      const destinatario = dto.alcance ? dto : bloque;
+
+      await tx.bloqueProtegido.deleteMany({
+        where: {
+          id_bloque_protegido: { in: filas.map((f) => f.id_bloque_protegido) },
+        },
+      });
+      const r = await this.registrar(tx, {
+        nombre: dto.nombre ?? bloque.nombre,
+        alcance: dto.alcance ?? bloque.alcance,
+        bloque_inicio: dto.bloque_inicio ?? filas[0].id_bloque,
+        bloque_fin: dto.bloque_fin ?? filas[filas.length - 1].id_bloque,
+        fecha,
+        dias: dias ?? (fecha ? undefined : [bloque.dia.nombre]),
+        codigo_carrera: destinatario.codigo_carrera ?? undefined,
+        semestre: destinatario.semestre ?? undefined,
+        contrato: destinatario.contrato ?? undefined,
+        id_usuario: destinatario.id_usuario ?? undefined,
+        id_sala: destinatario.id_sala ?? undefined,
+      });
+      return { mensaje: 'Bloque protegido actualizado correctamente', ...r };
+    });
+  }
+
+  // Filas del mismo bloque protegido (nombre, alcance, destinatario, día y fecha)
+  private mismoBloque(b: {
+    nombre: string;
+    alcance: AlcanceBloqueProtegido;
+    id_dia: number;
+    fecha: Date | null;
+    codigo_carrera: string | null;
+    semestre: number | null;
+    contrato: TipoContrato | null;
+    id_usuario: number | null;
+    id_sala: number | null;
+  }) {
+    return {
+      nombre: b.nombre,
+      alcance: b.alcance,
+      id_dia: b.id_dia,
+      fecha: b.fecha,
+      codigo_carrera: b.codigo_carrera,
+      semestre: b.semestre,
+      contrato: b.contrato,
+      id_usuario: b.id_usuario,
+      id_sala: b.id_sala,
+    };
+  }
+
+  // Las filas seguidas que la lista muestra como un solo rango junto a la indicada
+  private async filasSeguidas(
+    tx: Tx,
+    bloque: Parameters<BloquesProtegidosService['mismoBloque']>[0] & {
+      id_bloque: number;
+      id_bloque_protegido: number;
+    },
+  ) {
+    const filas = await tx.bloqueProtegido.findMany({
+      where: this.mismoBloque(bloque),
+      orderBy: { id_bloque: 'asc' },
+    });
+    const pos = filas.findIndex(
+      (f) => f.id_bloque_protegido === bloque.id_bloque_protegido,
+    );
+    if (pos < 0) {
+      throw new NotFoundException(
+        'El bloque protegido ya no existe; recarga la lista',
+      );
+    }
+    const unidas = (i: number) =>
+      filas[i + 1].id_bloque === filas[i].id_bloque + 1 &&
+      (!bloque.fecha ||
+        mismaJornada(filas[i].id_bloque, filas[i + 1].id_bloque));
+    let desde = pos;
+    let hasta = pos;
+    while (desde > 0 && unidas(desde - 1)) desde--;
+    while (hasta < filas.length - 1 && unidas(hasta)) hasta++;
+    return filas.slice(desde, hasta + 1);
   }
 
   // ---------- PATCH /horario/bloques-protegidos/mover ----------
@@ -498,6 +710,12 @@ export class BloquesProtegidosService {
 
       // Deben ser los bloques seguidos de un mismo bloque protegido
       const p = filas[0];
+      // La grilla donde se arrastra es la semana tipo
+      if (filas.some((f) => f.fecha)) {
+        throw new BadRequestException(
+          'Un bloque de una sola fecha no se arrastra: edita su fecha',
+        );
+      }
       const mismoGrupo = filas.every(
         (f, i) =>
           f.id_dia === p.id_dia &&
@@ -536,6 +754,7 @@ export class BloquesProtegidosService {
 
       const duplicado = await tx.bloqueProtegido.findFirst({
         where: {
+          ...SOLO_SEMANALES,
           id_bloque_protegido: { notIn: ids },
           id_dia: dia.id_dia,
           id_bloque: { in: rangoBloques(dto.bloque_inicio, fin) },
@@ -580,18 +799,17 @@ export class BloquesProtegidosService {
     }
 
     if (grupo) {
-      const res = await this.prisma.bloqueProtegido.deleteMany({
-        where: {
-          nombre: bloque.nombre,
-          alcance: bloque.alcance,
-          id_dia: bloque.id_dia,
-          codigo_carrera: bloque.codigo_carrera,
-          semestre: bloque.semestre,
-          contrato: bloque.contrato,
-          id_usuario: bloque.id_usuario,
-          id_sala: bloque.id_sala,
-        },
-      });
+      // De una sola fecha: solo el tramo elegido (mañana y tarde se listan por separado)
+      const where: Prisma.BloqueProtegidoWhereInput = bloque.fecha
+        ? {
+            id_bloque_protegido: {
+              in: (await this.filasSeguidas(this.prisma, bloque)).map(
+                (f) => f.id_bloque_protegido,
+              ),
+            },
+          }
+        : this.mismoBloque(bloque);
+      const res = await this.prisma.bloqueProtegido.deleteMany({ where });
       return {
         mensaje: 'Rango de bloques protegidos eliminado correctamente',
         eliminados: res.count,
@@ -608,14 +826,22 @@ export class BloquesProtegidosService {
   }
 
   // Clases que ya están en la sala en los bloques reservados (horario vigente,
-  // propuesta guardada o borrador: cualquiera de ellas tendría que regenerarse)
+  // propuesta guardada o borrador: cualquiera de ellas tendría que regenerarse).
+  // Con fecha, solo las del semestre del año en que cae: la clase no se mueve, se avisa
   private async clasesEnReserva(
     tx: Tx,
     id_sala: number,
     dias: number[],
     bloques: number[],
+    fecha: Date | null,
   ): Promise<string[]> {
     const filtro = {
+      ...(fecha && {
+        curso: {
+          year: fecha.getUTCFullYear(),
+          semestre: fecha.getUTCMonth() < 7 ? 1 : 2,
+        },
+      }),
       id_sala,
       id_dia: { in: dias },
       id_bloque: { in: bloques },
@@ -642,7 +868,9 @@ export class BloquesProtegidosService {
     return [...porClase].map(([k, bs]) => {
       const u = [...new Set(bs)].sort((a, b) => a - b);
       const rango = u.length > 1 ? `bloques ${u[0]}-${u[u.length - 1]}` : `bloque ${u[0]}`;
-      return `${k} ${rango} ya está en la sala: vuelve a generar la propuesta`;
+      return fecha
+        ? `${k} ${rango} también usa la sala el ${formatoFecha(fecha)}`
+        : `${k} ${rango} ya está en la sala: vuelve a generar la propuesta`;
     });
   }
 
