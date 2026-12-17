@@ -508,15 +508,14 @@ export class HorarioGrillaPageComponent implements OnInit {
     });
   }
 
-  // OCU-F01: abre "Emitir horario" con lo que se está mirando (sala, docente o plan y semestre)
+  // OCU-F01: abre "Emitir horario" con lo que se está mirando: sala, docente o plan de estudios
   emitirHorario(): void {
-    const nivel = typeof this.semestreSeleccionado === 'number' ? this.semestreSeleccionado : null;
-    const base = { periodo: this.periodo === 1 ? (1 as const) : (2 as const), nivel: null };
+    const periodo = this.periodo === 1 ? 1 : 2;
     const data: EmitirHorarioData = this.docenteActual
-      ? { ...base, tipo: 'PROFESOR', id: this.docenteActual.id_usuario }
+      ? { periodo, tipo: 'PROFESOR', id: this.docenteActual.id_usuario }
       : this.salaActual
-        ? { ...base, tipo: 'SALA', id: this.salaActual.id_sala }
-        : { ...base, tipo: 'CURSO', id: nivel ? this.idPlanSeleccionado : null, nivel };
+        ? { periodo, tipo: 'SALA', id: this.salaActual.id_sala }
+        : { periodo, tipo: 'CURSO', id: this.idPlanSeleccionado };
     this.dialog.open(HorarioEmitirDialogComponent, { data, width: '600px', maxWidth: '95vw' });
   }
 

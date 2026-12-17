@@ -3,7 +3,7 @@
 <mat-dialog-content class="emitir">
   <p>Descarga la hoja de horario en PDF, tamaño carta, con el formato del departamento.</p>
 
-  <mat-button-toggle-group [(ngModel)]="tipo" (change)="armarOpciones()" aria-label="Emitir por">
+  <mat-button-toggle-group [(ngModel)]="tipo" (change)="cambiarTipo()" aria-label="Emitir por">
     <mat-button-toggle value="CURSO">Por curso</mat-button-toggle>
     <mat-button-toggle value="PROFESOR">Por profesor</mat-button-toggle>
     <mat-button-toggle value="SALA">Por sala</mat-button-toggle>
@@ -11,24 +11,41 @@
 
   <div class="emitir__campos">
     <mat-form-field appearance="outline">
-      <mat-label>Semestre del año</mat-label>
+      <mat-label>Semestres</mat-label>
       <mat-select [(ngModel)]="periodo" (selectionChange)="cargar()">
-        <mat-option [value]="1">Primer semestre</mat-option>
-        <mat-option [value]="2">Segundo semestre</mat-option>
+        <mat-option [value]="1">Impares (1er semestre)</mat-option>
+        <mat-option [value]="2">Pares (2do semestre)</mat-option>
       </mat-select>
     </mat-form-field>
 
     <mat-form-field appearance="outline" class="emitir__opcion">
       <mat-label>{{ etiqueta }}</mat-label>
-      <mat-select [(ngModel)]="clave" [disabled]="cargando || !opciones.length">
-        @for (o of opciones; track o.clave) {
-          <mat-option [value]="o.clave">
+      <mat-select [(ngModel)]="id" (selectionChange)="armarSemestres()" [disabled]="cargando || !opciones.length">
+        @for (o of opciones; track o.id) {
+          <mat-option [value]="o.id">
             {{ o.texto }} ({{ o.clases === 0 ? 'sin clases' : o.clases === 1 ? '1 clase' : o.clases + ' clases' }})
           </mat-option>
         }
       </mat-select>
     </mat-form-field>
   </div>
+
+  @if (tipo === 'CURSO' && semestres.length && !cargando) {
+    <fieldset class="emitir__semestres">
+      <legend>Semestres a imprimir, uno por hoja</legend>
+      <mat-checkbox
+        [checked]="todos"
+        [indeterminate]="!todos && semestresElegidos.length > 0"
+        (change)="elegirTodos($event.checked)">
+        Todos
+      </mat-checkbox>
+      @for (s of semestres; track s.nivel) {
+        <mat-checkbox [(ngModel)]="s.elegido">
+          Semestre {{ s.nivel }} <small>({{ s.clases }} {{ s.clases === 1 ? 'clase' : 'clases' }})</small>
+        </mat-checkbox>
+      }
+    </fieldset>
+  }
 
   @if (cargando || emitiendo) {
     <mat-progress-bar mode="indeterminate"></mat-progress-bar>
@@ -41,8 +58,8 @@
 
 <mat-dialog-actions align="end">
   <button mat-button type="button" mat-dialog-close>Cancelar</button>
-  <button mat-flat-button color="primary" type="button" [disabled]="!elegida || cargando || emitiendo" (click)="emitir()">
+  <button mat-flat-button color="primary" type="button" [disabled]="!hojas || cargando || emitiendo" (click)="emitir()">
     <mat-icon>picture_as_pdf</mat-icon>
-    Descargar PDF
+    Descargar PDF{{ hojas > 1 ? ' (' + hojas + ' hojas)' : '' }}
   </button>
 </mat-dialog-actions>

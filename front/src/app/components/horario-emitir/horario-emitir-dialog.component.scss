@@ -33,3 +33,22 @@
   background: #fee2e2;
   color: #b91c1c;
 }
+
+.emitir__semestres {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  margin: 0;
+  padding: 4px 10px 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+
+  legend {
+    padding: 0 6px;
+    font-size: 13px;
+    color: #475569;
+  }
+
+  small {
+    color: #64748b;
+  }
+}

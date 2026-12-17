@@ -4,11 +4,12 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatButtonModule } from '@angular/material/button';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
+import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSelectModule } from '@angular/material/select';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, forkJoin } from 'rxjs';
 import {
   CatalogosEmisionDTO,
   EmisionHorarioApiService,
@@ -19,21 +20,24 @@ import {
 export interface EmitirHorarioData {
   periodo: 1 | 2;
   tipo: TipoHoja;
-  id: number | null;
-  nivel: number | null;
+  id: number | null; // plan, profesor o sala
 }
 
 interface OpcionHoja {
-  clave: string;
   id: number;
-  nivel: number | null;
   texto: string;
   clases: number;
 }
 
-const claveDe = (id: number, nivel: number | null) => `${id}|${nivel ?? ''}`;
+// Un semestre de la malla del plan elegido: una hoja del PDF
+interface SemestreHoja {
+  nivel: number;
+  clases: number;
+  elegido: boolean;
+}
 
-// HOR-100: "Emitir horario". Se elige curso, profesor o sala y se descarga la hoja en PDF
+// HOR-100: "Emitir horario". Por curso se elige el plan y qué semestres imprimir (uno por hoja);
+// también por profesor o por sala
 @Component({
   standalone: true,
   selector: 'app-horario-emitir-dialog',
@@ -44,6 +48,7 @@ const claveDe = (id: number, nivel: number | null) => `${id}|${nivel ?? ''}`;
     MatDialogModule,
     MatButtonModule,
     MatButtonToggleModule,
+    MatCheckboxModule,
     MatFormFieldModule,
     MatIconModule,
     MatProgressBarModule,
@@ -57,10 +62,11 @@ export class HorarioEmitirDialogComponent implements OnInit {
 
   periodo: 1 | 2 = this.data.periodo;
   tipo: TipoHoja = this.data.tipo;
-  clave: string | null = this.data.id != null ? claveDe(this.data.id, this.data.nivel) : null;
+  id: number | null = this.data.id;
 
   catalogos: CatalogosEmisionDTO | null = null;
   opciones: OpcionHoja[] = [];
+  semestres: SemestreHoja[] = [];
   cargando = false;
   emitiendo = false;
   error: string | null = null;
@@ -70,11 +76,39 @@ export class HorarioEmitirDialogComponent implements OnInit {
   }
 
   get etiqueta(): string {
-    return { CURSO: 'Curso', PROFESOR: 'Profesor', SALA: 'Sala' }[this.tipo];
+    return { CURSO: 'Plan de estudios', PROFESOR: 'Profesor', SALA: 'Sala' }[this.tipo];
   }
 
   get elegida(): OpcionHoja | undefined {
-    return this.opciones.find((o) => o.clave === this.clave);
+    return this.opciones.find((o) => o.id === this.id);
+  }
+
+  get semestresElegidos(): SemestreHoja[] {
+    return this.semestres.filter((s) => s.elegido);
+  }
+
+  get todos(): boolean {
+    return this.semestres.every((s) => s.elegido);
+  }
+
+  // Hojas que tendrá el PDF
+  get hojas(): number {
+    if (!this.elegida) return 0;
+    return this.tipo === 'CURSO' ? this.semestresElegidos.length : 1;
+  }
+
+  elegirTodos(elegido: boolean): void {
+    this.semestres.forEach((s) => (s.elegido = elegido));
+  }
+
+  // Semestres con clases del plan elegido; parten todos marcados, como la hoja del departamento
+  armarSemestres(): void {
+    this.semestres =
+      this.tipo === 'CURSO' && this.catalogos
+        ? this.catalogos.cursos
+            .filter((c) => c.id === this.id)
+            .map((c) => ({ nivel: c.nivel, clases: c.clases, elegido: true }))
+        : [];
   }
 
   cargar(): void {
@@ -92,10 +126,17 @@ export class HorarioEmitirDialogComponent implements OnInit {
         if (periodo !== this.periodo) return;
         this.catalogos = null;
         this.opciones = [];
+        this.semestres = [];
         this.cargando = false;
         this.error = this.mensajeDe(e, 'No fue posible cargar los horarios del semestre.');
       },
     });
+  }
+
+  // El id de un plan no es el de una sala o un profesor: al cambiar de tipo se parte sin elección
+  cambiarTipo(): void {
+    this.id = null;
+    this.armarOpciones();
   }
 
   armarOpciones(): void {
@@ -103,33 +144,40 @@ export class HorarioEmitirDialogComponent implements OnInit {
     if (!c) return;
     this.opciones =
       this.tipo === 'CURSO'
-        ? c.cursos.map((x) => ({
-            clave: claveDe(x.id, x.nivel),
-            id: x.id,
-            nivel: x.nivel,
-            texto: `${x.codigo_carrera} · ${x.plan} · Semestre ${x.nivel}`,
-            clases: x.clases,
-          }))
-        : (this.tipo === 'PROFESOR' ? c.profesores : c.salas).map((x) => ({
-            clave: claveDe(x.id, null),
-            id: x.id,
-            nivel: null,
-            texto: x.nombre,
-            clases: x.clases,
-          }));
-    if (!this.elegida) this.clave = null;
+        ? this.planesDe(c)
+        : this.simples(this.tipo === 'PROFESOR' ? c.profesores : c.salas);
+    if (!this.elegida) this.id = this.tipo === 'CURSO' ? (this.opciones[0]?.id ?? null) : null;
+    this.armarSemestres();
+  }
+
+  private simples(xs: { id: number; nombre: string; clases: number }[]): OpcionHoja[] {
+    return xs.map((x) => ({ id: x.id, texto: x.nombre, clases: x.clases }));
+  }
+
+  // Los planes con clases en el semestre del año, sin repetir
+  private planesDe(c: CatalogosEmisionDTO): OpcionHoja[] {
+    const planes = new Map<number, OpcionHoja>();
+    for (const x of c.cursos) {
+      const p = planes.get(x.id);
+      if (p) p.clases += x.clases;
+      else planes.set(x.id, { id: x.id, texto: `${x.codigo_carrera} · ${x.plan}`, clases: x.clases });
+    }
+    return [...planes.values()];
   }
 
   async emitir(): Promise<void> {
     const o = this.elegida;
-    if (!o || this.emitiendo) return;
+    if (!o || !this.hojas || this.emitiendo) return;
     this.emitiendo = true;
     this.error = null;
     try {
-      const hoja = await firstValueFrom(this.api.hoja(this.periodo, this.tipo, o.id, o.nivel));
+      const niveles = this.tipo === 'CURSO' ? this.semestresElegidos.map((s) => s.nivel) : [null];
+      const hojas = await firstValueFrom(
+        forkJoin(niveles.map((n) => this.api.hoja(this.periodo, this.tipo, o.id, n))),
+      );
       // El generador del PDF y el logo se cargan solo al emitir
-      const { crearHojaHorario, nombreArchivo } = await import('./hoja-horario.pdf');
-      crearHojaHorario(hoja).save(nombreArchivo(hoja));
+      const { crearHojasHorario, nombreArchivo } = await import('./hoja-horario.pdf');
+      crearHojasHorario(hojas).save(nombreArchivo(hojas));
       this.ref.close();
     } catch (e) {
       this.error = this.mensajeDe(e, 'No fue posible emitir el horario.');

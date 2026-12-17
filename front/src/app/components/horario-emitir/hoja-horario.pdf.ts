@@ -44,8 +44,17 @@ const ALTO_COLACION = 12;
 const RELLENO = 3;
 const INTERLINEA = 1.16;
 
-export function crearHojaHorario(h: HojaHorarioDTO): jsPDF {
+// Un solo PDF, con una página por hoja (ej. todos los semestres pares de un plan)
+export function crearHojasHorario(hojas: HojaHorarioDTO[]): jsPDF {
   const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'letter' });
+  hojas.forEach((h, i) => {
+    if (i) doc.addPage();
+    dibujarHoja(doc, h);
+  });
+  return doc;
+}
+
+function dibujarHoja(doc: jsPDF, h: HojaHorarioDTO): void {
   encabezado(doc, h);
 
   const filas = h.filas.map((f) => ({
@@ -98,11 +107,17 @@ export function crearHojaHorario(h: HojaHorarioDTO): jsPDF {
   });
 
   pie(doc, h, y);
-  return doc;
 }
 
-export function nombreArchivo(h: HojaHorarioDTO): string {
-  const partes = [h.titulo, h.plan, h.nivel ? `semestre ${h.nivel}` : null, `${h.year}-${h.periodo}`];
+export function nombreArchivo(hojas: HojaHorarioDTO[]): string {
+  const h = hojas[0];
+  const niveles = hojas.map((x) => x.nivel).filter((n) => n != null);
+  const partes = [
+    h.titulo,
+    h.plan,
+    niveles.length ? `semestre${niveles.length > 1 ? 's' : ''} ${niveles.join(' ')}` : null,
+    `${h.year}-${h.periodo}`,
+  ];
   const slug = partes
     .filter(Boolean)
     .join(' ')
