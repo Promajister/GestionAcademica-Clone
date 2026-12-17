@@ -277,8 +277,8 @@
       <div class="vista-sala muted">
         <mat-icon>person</mat-icon>
         <span>
-          Viendo todas las clases de <strong>{{ docenteActual.nombre }}</strong> ({{ etiquetaSemestre | lowercase }}, {{ nombrePeriodo }}),
-          con su sala y bloque, de todas las carreras y planes. Carrera y Plan no aplican mientras haya un docente elegido.
+          Viendo todas las clases de <strong>{{ docenteActual.nombre }}</strong> del {{ nombrePeriodo }},
+          con su sala y bloque, de todas las carreras, planes y niveles. Carrera, Plan y nivel no aplican mientras haya un docente elegido.
         </span>
         <button mat-button (click)="quitarDocente()">
           <mat-icon>close</mat-icon>
@@ -290,8 +290,8 @@
       <div class="vista-sala muted">
         <mat-icon>meeting_room</mat-icon>
         <span>
-          Viendo todas las clases de <strong>{{ salaActual.nombre }}</strong> ({{ etiquetaSemestre | lowercase }}, {{ nombrePeriodo }}),
-          de todas las carreras y planes; Carrera y Plan no aplican mientras haya una sala elegida.
+          Viendo todas las clases de <strong>{{ salaActual.nombre }}</strong> del {{ nombrePeriodo }},
+          de todas las carreras, planes y niveles; Carrera, Plan y nivel no aplican mientras haya una sala elegida.
           Dos clases en la misma celda son un cruce de sala.
         </span>
         <button mat-button (click)="salaSeleccionada = 0; onSalaChange()">
@@ -304,9 +304,9 @@
       <div class="vista-sala muted">
         <mat-icon>meeting_room</mat-icon>
         <span>
-          Viendo <strong>cada sala en su grilla</strong> ({{ etiquetaSemestre | lowercase }}, {{ nombrePeriodo }}),
-          con las clases de todas las carreras y planes; solo aparecen las salas con clases o reservas.
-          Carrera y Plan no aplican mientras esté elegida esta opción.
+          Viendo <strong>cada sala en su grilla</strong> del {{ nombrePeriodo }},
+          con las clases de todas las carreras, planes y niveles; solo aparecen las salas con clases o reservas.
+          Carrera, Plan y nivel no aplican mientras esté elegida esta opción.
         </span>
         <button mat-button (click)="salaSeleccionada = 0; onSalaChange()">
           <mat-icon>close</mat-icon>
