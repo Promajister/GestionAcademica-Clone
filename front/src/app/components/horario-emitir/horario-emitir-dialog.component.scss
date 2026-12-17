@@ -1,0 +1,35 @@
+.emitir {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+
+  p {
+    margin: 0;
+  }
+}
+
+.emitir__campos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+
+  mat-form-field {
+    flex: 1 1 180px;
+  }
+
+  .emitir__opcion {
+    flex: 2 1 280px;
+  }
+}
+
+.emitir__aviso {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.emitir__aviso--error {
+  background: #fee2e2;
+  color: #b91c1c;
+}
