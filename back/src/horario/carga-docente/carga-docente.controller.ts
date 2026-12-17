@@ -87,7 +87,12 @@ export class CargaDocenteController {
     if (!file) {
       throw new BadRequestException('Debe adjuntar la planilla .xlsx');
     }
-    return this.importarCargaService.importar(file.buffer, dto.year, dto.periodo);
+    return this.importarCargaService.importar(
+      file.buffer,
+      dto.year,
+      dto.periodo,
+      dto.simular === 'true',
+    );
   }
 
   // DELETE /api/horario/carga-docente/eliminar/:id_curso/:id_usuario

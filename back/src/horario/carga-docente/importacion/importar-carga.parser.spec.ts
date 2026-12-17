@@ -72,7 +72,7 @@ describe('importar-carga.parser', () => {
     expect(c.docente).toBeNull();
   });
 
-  it('omite las equivalencias como formato de docente no reconocido', () => {
+  it('omite las equivalencias e indica con qué curso se dictan', () => {
     const [o] = leerPlanilla([
       fila(27, {
         curso: 'HG418-C-A ECONOMIA Y POLITICA (4 HRS.)',
@@ -83,7 +83,7 @@ describe('importar-carga.parser', () => {
     ]) as FilaOmitida[];
     expect(o).toMatchObject({ clase: 'OMITIDA', fila: 27 });
     expect(o.motivo).toBe(
-      'Formato de docente no reconocido: "MARGARUCCI , IVANNA 4-EQUI [HG079-C-A]"',
+      'Equivalencia: se dicta junto con HG079-C-A, no se carga aparte',
     );
   });
 

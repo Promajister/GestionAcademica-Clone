@@ -39,6 +39,15 @@ export interface ResultadoImportacion {
   cursos_actualizados: number;
   cargas_creadas: number;
   cargas_actualizadas: number;
+  // Revisión previa: nada se guardó
+  simulacion: boolean;
+  // Cursos de semestres de la malla que no se dictan en el período elegido (ej. nivel 4 en el
+  // primer semestre). Si son la mayoría, probablemente se eligió mal el período
+  fuera_de_periodo: number;
+  // Cursos que ya tenían otro docente: el de la planilla se agrega, el anterior se mantiene
+  otro_docente: { fila: number; curso: string; docente: string; anteriores: string[] }[];
+  // Asignaturas de la planilla que no están registradas, sin repetir
+  asignaturas_faltantes: { codigo: string; nombre: string }[];
   // Cursos importados sin docente
   sin_docente: { fila: number; curso: string }[];
   // CA3: filas que no se importaron, con su número de fila en Excel y el motivo
@@ -86,6 +95,7 @@ export class ImportarCargaService {
     archivo: Buffer,
     year: number,
     periodo: number,
+    simular = false,
   ): Promise<ResultadoImportacion> {
     const filas = await this.leerExcel(archivo);
     const leidas = leerPlanilla(filas);
@@ -98,6 +108,10 @@ export class ImportarCargaService {
       cursos_actualizados: 0,
       cargas_creadas: 0,
       cargas_actualizadas: 0,
+      simulacion: simular,
+      fuera_de_periodo: 0,
+      otro_docente: [],
+      asignaturas_faltantes: [],
       sin_docente: [],
       omitidas: [],
     };
@@ -133,6 +147,9 @@ export class ImportarCargaService {
       // 1. Asignatura registrada
       if (!asignaturasRegistradas.has(f.codigo)) {
         omitir(`La asignatura ${f.codigo} no está registrada en el sistema`);
+        if (!resultado.asignaturas_faltantes.some((a) => a.codigo === f.codigo)) {
+          resultado.asignaturas_faltantes.push({ codigo: f.codigo, nombre: f.nombre });
+        }
         continue;
       }
 
@@ -183,7 +200,23 @@ export class ImportarCargaService {
               year,
               semestre: periodo,
             },
+            include: { cargaDocentes: { select: { id_usuario: true } } },
           });
+          const previos = (existente?.cargaDocentes ?? []).map((c) => c.id_usuario);
+          const anteriores =
+            idDocente !== null && !previos.includes(idDocente) ? previos : [];
+          if (simular) {
+            return {
+              creado: !existente,
+              carga:
+                idDocente === null
+                  ? null
+                  : previos.includes(idDocente)
+                    ? ('ACTUALIZADA' as const)
+                    : ('CREADA' as const),
+              anteriores,
+            };
+          }
           const curso = existente
             ? await tx.curso.update({
                 where: { id_curso: existente.id_curso },
@@ -223,7 +256,7 @@ export class ImportarCargaService {
               carga = 'CREADA';
             }
           }
-          return { creado: !existente, carga };
+          return { creado: !existente, carga, anteriores };
         });
 
         if (cambios.creado) resultado.cursos_creados++;
@@ -231,6 +264,17 @@ export class ImportarCargaService {
         if (cambios.carga === 'CREADA') resultado.cargas_creadas++;
         if (cambios.carga === 'ACTUALIZADA') resultado.cargas_actualizadas++;
         if (!f.docente) resultado.sin_docente.push({ fila: f.fila, curso: f.texto_curso });
+        if (malla.semestre % 2 !== periodo % 2) resultado.fuera_de_periodo++;
+        if (cambios.anteriores.length && f.docente) {
+          resultado.otro_docente.push({
+            fila: f.fila,
+            curso: f.texto_curso,
+            docente: f.docente.texto,
+            anteriores: cambios.anteriores.map(
+              (id) => buscables.find((p) => p.id_usuario === id)?.nombre ?? `#${id}`,
+            ),
+          });
+        }
       } catch (e) {
         omitir(`No se pudo guardar: ${(e as Error).message}`);
       }

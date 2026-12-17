@@ -23,17 +23,17 @@
             <mat-icon>{{ archivo ? 'check_circle' : 'upload_file' }}</mat-icon>
           </div>
           <div class="upload-copy">
-            <h3>{{ archivo ? 'Planilla lista para importar' : 'Selecciona la planilla .xlsx' }}</h3>
+            <h3>{{ archivo ? 'Planilla lista para revisar' : 'Selecciona la planilla .xlsx' }}</h3>
             <p class="muted">La planilla no indica el año ni el período: elígelos antes de importar.</p>
 
             <div class="parametros">
               <mat-form-field appearance="outline">
                 <mat-label>Año</mat-label>
-                <input matInput type="number" [(ngModel)]="year" min="2000" max="2100" />
+                <input matInput type="number" [(ngModel)]="year" (ngModelChange)="limpiarResultado()" min="2000" max="2100" [disabled]="importando" />
               </mat-form-field>
               <mat-form-field appearance="outline">
                 <mat-label>Período</mat-label>
-                <mat-select [(ngModel)]="periodo">
+                <mat-select [(ngModel)]="periodo" (selectionChange)="limpiarResultado()" [disabled]="importando">
                   <mat-option [value]="1">1er semestre</mat-option>
                   <mat-option [value]="2">2do semestre</mat-option>
                 </mat-select>
@@ -49,10 +49,10 @@
               <button
                 mat-flat-button
                 color="primary"
-                (click)="importar()"
+                (click)="revisar()"
                 [disabled]="importando || !archivo || !yearValido">
-                <mat-icon>cloud_upload</mat-icon>
-                Importar
+                <mat-icon>fact_check</mat-icon>
+                Revisar planilla
               </button>
               @if (archivo) {
                 <button mat-button color="warn" (click)="quitarArchivo()" [disabled]="importando">Quitar</button>
@@ -86,8 +86,32 @@
       <mat-card class="elev upload-card">
         <mat-card-content>
           <h3 class="titulo-resultado">
-            Resultado · {{ r.periodo === 1 ? '1er' : '2do' }} semestre {{ r.year }}
+            {{ r.simulacion ? 'Revisión' : 'Importado' }} · {{ r.periodo === 1 ? '1er' : '2do' }} semestre {{ r.year }}
           </h3>
+          @if (r.simulacion) {
+            @if (periodoDudoso) {
+              <div class="alert warn" role="alert">
+                <mat-icon>event_busy</mat-icon>
+                <span>
+                  <b>Revisa el período:</b> {{ r.fuera_de_periodo }} de {{ cursosListos }} cursos son de semestres que
+                  no se dictan en el {{ r.periodo === 1 ? 'primer' : 'segundo' }} semestre.
+                </span>
+              </div>
+            }
+            <div class="alert info confirmar">
+              <mat-icon>info</mat-icon>
+              <span>Todavía <b>no se ha guardado nada</b>. Revisa el detalle y confirma.</span>
+              <button mat-flat-button color="primary" (click)="importar()" [disabled]="importando || !cursosListos">
+                <mat-icon>cloud_upload</mat-icon>
+                Importar {{ cursosListos }} cursos
+              </button>
+            </div>
+          } @else {
+            <div class="alert ok" role="status">
+              <mat-icon>check_circle</mat-icon>
+              <span>Se guardaron <b>{{ cursosListos }}</b> cursos. Ya están en Carga docente.</span>
+            </div>
+          }
           <div class="summary-row">
             <div class="stat">
               <span class="label">Cursos creados</span>
@@ -111,11 +135,50 @@
             </div>
           </div>
 
+          @if (r.otro_docente.length > 0) {
+            <div class="alert warn">
+              <mat-icon>group_add</mat-icon>
+              <div class="tabla-wrap">
+                <p><b>{{ r.otro_docente.length }}</b> curso(s) ya tenían otro docente, que se mantiene. Si hubo un reemplazo, quita al anterior en Carga docente:</p>
+                <table class="tabla">
+                  <thead><tr><th>Fila</th><th>Curso</th><th>Docente de la planilla</th><th>Ya tenía</th></tr></thead>
+                  <tbody>
+                    @for (o of r.otro_docente; track o.fila) {
+                      <tr>
+                        <td class="num">{{ o.fila }}</td>
+                        <td>{{ o.curso }}</td>
+                        <td>{{ o.docente }}</td>
+                        <td>{{ o.anteriores.join(', ') }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          }
+
+          @if (r.asignaturas_faltantes.length > 0) {
+            <div class="alert info">
+              <mat-icon>menu_book</mat-icon>
+              <div class="tabla-wrap">
+                <p>
+                  Para importar las filas que faltan, registra primero <b>{{ r.asignaturas_faltantes.length }}</b>
+                  asignatura(s) en <a routerLink="/horario/asignaturas">Asignaturas</a> y vuelve a revisar la planilla:
+                </p>
+                <ul class="faltantes">
+                  @for (a of r.asignaturas_faltantes; track a.codigo) {
+                    <li><b>{{ a.codigo }}</b> {{ a.nombre }}</li>
+                  }
+                </ul>
+              </div>
+            </div>
+          }
+
           @if (r.omitidas.length > 0) {
             <div class="alert warn">
               <mat-icon>warning</mat-icon>
               <div class="tabla-wrap">
-                <p><b>{{ r.omitidas.length }}</b> fila(s) no se importaron:</p>
+                <p><b>{{ r.omitidas.length }}</b> fila(s) {{ r.simulacion ? 'no se importarán' : 'no se importaron' }}:</p>
                 <table class="tabla">
                   <thead>
                     <tr>
@@ -139,7 +202,7 @@
           } @else {
             <div class="alert ok">
               <mat-icon>check_circle</mat-icon>
-              <span>Se importaron todas las filas.</span>
+              <span>{{ r.simulacion ? 'Todas las filas se pueden importar.' : 'Se importaron todas las filas.' }}</span>
             </div>
           }
 
@@ -147,7 +210,7 @@
             <div class="alert info">
               <mat-icon>person_off</mat-icon>
               <div class="tabla-wrap">
-                <p><b>{{ r.sin_docente.length }}</b> curso(s) importados sin docente:</p>
+                <p><b>{{ r.sin_docente.length }}</b> curso(s) sin docente en la planilla:</p>
                 <table class="tabla">
                   <thead>
                     <tr>

@@ -39,7 +39,7 @@ export class ImportarCargaDocenteComponent {
 
   archivo: File | null = null;
   year = new Date().getFullYear();
-  periodo: 1 | 2 = 1;
+  periodo: 1 | 2 = new Date().getMonth() >= 6 ? 2 : 1;
 
   importando = false;
   error: string | null = null;
@@ -58,13 +58,36 @@ export class ImportarCargaDocenteComponent {
 
   quitarArchivo(): void {
     this.archivo = null;
+    this.resultado = null;
   }
 
   get yearValido(): boolean {
     return Number.isInteger(this.year) && this.year >= 2000 && this.year <= 2100;
   }
 
+  // Al cambiar el año o el período, lo revisado ya no corresponde
+  limpiarResultado(): void {
+    this.resultado = null;
+  }
+
+  get cursosListos(): number {
+    return (this.resultado?.cursos_creados ?? 0) + (this.resultado?.cursos_actualizados ?? 0);
+  }
+
+  get periodoDudoso(): boolean {
+    return !!this.resultado && this.resultado.fuera_de_periodo > this.cursosListos / 2;
+  }
+
+  // Primero se revisa (no guarda nada) y, con el resultado a la vista, se confirma
+  revisar(): void {
+    this.enviar(true);
+  }
+
   importar(): void {
+    this.enviar(false);
+  }
+
+  private enviar(simular: boolean): void {
     if (!this.archivo) {
       this.error = 'Selecciona la planilla .xlsx para continuar';
       return;
@@ -75,9 +98,9 @@ export class ImportarCargaDocenteComponent {
     }
     this.importando = true;
     this.error = null;
-    this.resultado = null;
+    if (simular) this.resultado = null;
 
-    this.service.importarPlanilla(this.archivo, this.year, this.periodo).subscribe({
+    this.service.importarPlanilla(this.archivo, this.year, this.periodo, simular).subscribe({
       next: (r) => {
         this.resultado = r;
         this.importando = false;

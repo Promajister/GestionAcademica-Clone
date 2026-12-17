@@ -162,9 +162,12 @@ export function leerPlanilla(filas: FilaCruda[]): FilaLeida[] {
         omitir(`Formato de docente no reconocido: "${textoDocente}"`);
         continue;
       }
-      // Equivalencia: por ahora no se importa; se informa como formato no reconocido
+      // Equivalencia: se dicta junto con otro curso, así que no se carga aparte (contaría dos
+      // veces las horas del docente)
       if ('equivalencia' in d) {
-        omitir(`Formato de docente no reconocido: "${textoDocente}"`);
+        omitir(
+          `Equivalencia: se dicta junto con ${d.equivalencia}, no se carga aparte`,
+        );
         continue;
       }
       docente = d;

@@ -25,6 +25,13 @@ export interface ResultadoImportacionCarga {
   cursos_actualizados: number;
   cargas_creadas: number;
   cargas_actualizadas: number;
+  // Revisión previa: nada se guardó
+  simulacion: boolean;
+  // Cursos de semestres que no se dictan en el período elegido
+  fuera_de_periodo: number;
+  // Cursos que ya tenían otro docente, que se mantiene
+  otro_docente: { fila: number; curso: string; docente: string; anteriores: string[] }[];
+  asignaturas_faltantes: { codigo: string; nombre: string }[];
   sin_docente: { fila: number; curso: string }[];
   // Filas que no se importaron: número de fila en Excel y motivo
   omitidas: { fila: number; curso: string | null; motivo: string }[];
@@ -66,11 +73,13 @@ export class CargaDocenteService {
     archivo: File,
     year: number,
     periodo: number,
+    simular = false,
   ): Observable<ResultadoImportacionCarga> {
     const form = new FormData();
     form.append('file', archivo);
     form.append('year', String(year));
     form.append('periodo', String(periodo));
+    form.append('simular', String(simular));
     return this.http.post<ResultadoImportacionCarga>(`${this.apiUrl}/importar`, form, {
       headers: this.csrfHeaders(),
     });

@@ -395,3 +395,19 @@
     font-variant-numeric: tabular-nums;
   }
 }
+
+.confirmar {
+  margin-bottom: 14px;
+  align-items: center;
+  flex-wrap: wrap;
+
+  span {
+    flex: 1 1 260px;
+  }
+}
+
+.faltantes {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  columns: 2 320px;
+}
