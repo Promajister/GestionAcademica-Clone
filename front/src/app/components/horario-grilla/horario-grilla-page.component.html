@@ -13,6 +13,13 @@
           <h1>Grilla Semanal de Horario</h1>
           <p>Revisa el horario del semestre por nivel, por sala o por docente, y las salas libres de cada bloque.</p>
 
+          <div class="hero__chips" *ngIf="vista !== 'horario'">
+            <span class="chip">
+              <mat-icon>{{ vista === 'salas' ? 'meeting_room' : 'date_range' }}</mat-icon>
+              <span>{{ vista === 'salas' ? 'Todas las salas · ' + nombrePeriodo : 'Una sala, semana por semana' }}</span>
+            </span>
+          </div>
+
           <div class="hero__chips" *ngIf="vista === 'horario'">
             <span class="chip" *ngIf="carreraSeleccionada">
               <mat-icon>school</mat-icon>
@@ -34,8 +41,52 @@
     </div>
   </div>
 
-  <!-- FILTROS -->
+  <!-- VISTAS Y ACCIONES: fijas arriba, en el mismo lugar en las tres vistas -->
   <mat-card class="elev selectors-card">
+    <mat-card-content class="selectors-bar">
+      <div class="selectors-summary muted">
+        <mat-button-toggle-group
+          [(ngModel)]="vista"
+          (change)="cambiarVista()"
+          aria-label="Vista"
+          hideSingleSelectionIndicator
+          class="vista-toggle">
+          <mat-button-toggle value="horario">
+            <mat-icon>grid_on</mat-icon>
+            Horario
+          </mat-button-toggle>
+          <mat-button-toggle value="salas" [disabled]="vistasDeUnSemestreBloqueadas">
+            <mat-icon>meeting_room</mat-icon>
+            Salas libres
+          </mat-button-toggle>
+          <mat-button-toggle value="semana">
+            <mat-icon>date_range</mat-icon>
+            Por semana
+          </mat-button-toggle>
+        </mat-button-toggle-group>
+        <button
+          mat-flat-button
+          color="primary"
+          class="btn-propuesta"
+          [disabled]="!idPlanSeleccionado || !semestreSeleccionado || cargando"
+          (click)="irAPropuesta()">
+          <mat-icon>auto_awesome</mat-icon>
+          Propuesta
+        </button>
+        <!-- OCU-F01: hoja institucional en PDF -->
+        <button mat-stroked-button type="button" class="btn-emitir" [disabled]="cargando" (click)="emitirHorario()">
+          <mat-icon>picture_as_pdf</mat-icon>
+          Emitir horario
+        </button>
+        @if (vista === 'horario') {
+          <span class="cuenta">{{ asignaturas.length }} asignaturas registradas</span>
+        }
+      </div>
+    </mat-card-content>
+  </mat-card>
+
+  <!-- FILTROS de la vista. "Por semana" trae los suyos -->
+  <mat-card class="elev selectors-card" [style.display]="vista === 'semana' ? 'none' : null">
     <mat-card-content class="selectors-bar">
       <!-- Salas libres considera todas las carreras, planes y niveles: solo se elige el semestre del año -->
       @if (vista === 'salas') {
@@ -50,7 +101,7 @@
         </div>
       }
 
-      <div class="selectors-grid selectors-grid--horario" [style.display]="vista === 'horario' ? null : 'none'">
+      <div class="selectors-grid" [style.display]="vista === 'horario' ? null : 'none'">
         <mat-form-field appearance="outline">
           <mat-label>Carrera</mat-label>
           <mat-select
@@ -129,44 +180,6 @@
             }
           </mat-autocomplete>
         </mat-form-field>
-      </div>
-
-      <div class="selectors-summary muted">
-        <mat-button-toggle-group
-          [(ngModel)]="vista"
-          (change)="cambiarVista()"
-          aria-label="Vista"
-          class="vista-toggle">
-          <mat-button-toggle value="horario">
-            <mat-icon>grid_on</mat-icon>
-            Horario
-          </mat-button-toggle>
-          <mat-button-toggle value="salas" [disabled]="vistasDeUnSemestreBloqueadas">
-            <mat-icon>meeting_room</mat-icon>
-            Salas libres
-          </mat-button-toggle>
-          <mat-button-toggle value="semana">
-            <mat-icon>date_range</mat-icon>
-            Por semana
-          </mat-button-toggle>
-        </mat-button-toggle-group>
-        @if (vista === 'horario') {
-          <span>{{ asignaturas.length }} asignaturas registradas</span>
-        }
-        <button
-          mat-flat-button
-          color="primary"
-          class="btn-propuesta"
-          [disabled]="!idPlanSeleccionado || !semestreSeleccionado || cargando"
-          (click)="irAPropuesta()">
-          <mat-icon>auto_awesome</mat-icon>
-          Propuesta
-        </button>
-        <!-- OCU-F01: hoja institucional en PDF -->
-        <button mat-stroked-button type="button" class="btn-emitir" [disabled]="cargando" (click)="emitirHorario()">
-          <mat-icon>picture_as_pdf</mat-icon>
-          Emitir horario
-        </button>
       </div>
     </mat-card-content>
   </mat-card>
