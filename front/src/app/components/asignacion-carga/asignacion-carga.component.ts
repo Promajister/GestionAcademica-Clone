@@ -159,6 +159,17 @@ export class AsignacionCargaComponent implements OnInit {
     return tipo === 'TALLER' ? 'taller' : tipo === 'LABORATORIO' ? 'laboratorio' : 'cátedra';
   }
 
+  // Suma de las horas de la tabla, entre todos los profesores del curso
+  get totalHorasAsignadasCurso(): number {
+    return this.profesoresAsignados.reduce((total, item) => total + (Number(item.cantidad_horas) || 0), 0);
+  }
+
+  // Límite: las horas del curso según su tipo, las mismas de "Asignar total". Sin horas definidas
+  // no hay límite, porque en ese caso se ingresan a mano
+  get excedeLimiteHoras(): boolean {
+    return this.totalHorasCurso > 0 && this.totalHorasAsignadasCurso > this.totalHorasCurso;
+  }
+
   // HOR-94 CA1: con un clic, el profesor queda con el total de horas del curso
   asignarTotal(item: { cantidad_horas: number }) {
     item.cantidad_horas = this.totalHorasCurso;

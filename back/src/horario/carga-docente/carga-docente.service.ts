@@ -7,6 +7,7 @@ import { TipoOrigen } from '@prisma/client';
 
 import { AsignarCargaDto } from './dto/create-carga.dto';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { horasSemanalesDelCurso } from '../common/horas-curso';
 
 @Injectable()
 export class CargaDocenteService {
@@ -77,6 +78,19 @@ export class CargaDocenteService {
     if (curso.asignatura.origen !== TipoOrigen.INTERNA) {
       throw new BadRequestException(
         'Solo se asigna carga docente a asignaturas propias',
+      );
+    }
+
+    // Entre todos los profesores no se superan las horas semanales del curso, que dependen de su
+    // tipo (cátedra, taller o laboratorio). Sin horas definidas para ese tipo no hay límite
+    const horasCurso = horasSemanalesDelCurso(curso.tipo, curso.asignatura);
+    const horasAsignadas = dto.profesores.reduce(
+      (total, prof) => total + prof.cantidad_horas,
+      0,
+    );
+    if (horasCurso > 0 && horasAsignadas > horasCurso) {
+      throw new BadRequestException(
+        `La suma de horas asignadas (${horasAsignadas} hrs) supera las horas semanales del curso (${horasCurso} hrs)`,
       );
     }
 

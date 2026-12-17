@@ -85,6 +85,12 @@
         </p>
       </ng-template>
 
+      <!-- Límite: entre todos los profesores no se superan las horas semanales del curso -->
+      <p class="limite-horas" *ngIf="totalHorasCurso" [class.limite-horas--excedido]="excedeLimiteHoras" role="status">
+        <span>Horas asignadas: {{ totalHorasAsignadasCurso }} / {{ totalHorasCurso }} hrs semanales</span>
+        <strong *ngIf="excedeLimiteHoras">Supera las horas de {{ tipoCursoTexto }} del curso</strong>
+      </p>
+
       <!-- NUEVO BUSCADOR CON AUTOCOMPLETADO MATERIAL -->
       <div style="margin-top: 15px; margin-bottom: 20px;">
         <mat-form-field style="width: 100%;" appearance="outline">
@@ -127,7 +133,7 @@
             </td>
             <td style="border: 1px solid #eee; padding: 8px;">
               <div class="horas-celda">
-                <input type="number" [(ngModel)]="item.cantidad_horas" min="1" style="width: 70px; padding: 5px;">
+                <input type="number" [(ngModel)]="item.cantidad_horas" min="1" [max]="totalHorasCurso || null" style="width: 70px; padding: 5px;">
                 <!-- HOR-94 CA1: asigna con un clic el total de horas del curso -->
                 <button type="button" class="btn-total" *ngIf="totalHorasCurso"
                         (click)="asignarTotal(item)"
@@ -147,9 +153,11 @@
           </tr>
         </tbody>
       </table>
-
       <div style="margin-top: 20px; text-align: right;">
         <button (click)="guardarAsignacion()" 
+                [disabled]="excedeLimiteHoras"
+                [style.opacity]="excedeLimiteHoras ? '0.5' : '1'"
+                [style.cursor]="excedeLimiteHoras ? 'not-allowed' : 'pointer'"
                 style="background-color: #1890ff; color: white; border: none; padding: 10px 20px; border-radius: 4px; cursor: pointer; font-weight: bold;">
           Guardar Asignación
         </button>

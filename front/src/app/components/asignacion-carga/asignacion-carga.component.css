@@ -107,3 +107,22 @@
 .btn-total:disabled { opacity: 0.5; cursor: default; }
 
 .carga-guardada { display: block; color: #64748b; font-size: 11px; }
+
+/* Límite de horas semanales del curso */
+.limite-horas {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0 0;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.limite-horas--excedido {
+  background: #fee2e2;
+  color: #b91c1c;
+}
