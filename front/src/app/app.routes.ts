@@ -84,10 +84,14 @@ export const routes: Routes = [
       import('./components/horario-grilla/horario-grilla-page.component').then(m => m.HorarioGrillaPageComponent),
   },
   {
-    // La propuesta de horario se gestiona dentro de Grilla semanal
+    // Se accede desde la Grilla Semanal (botón "Propuesta"); no va en el sidebar
     path: 'horario/propuesta',
-    redirectTo: '/horario/grilla',
-    pathMatch: 'full',
+    canActivate: [authGuard, roleGuard],
+    data: { allowedRoles: ['jefatura', 'secretaria'] },
+    loadComponent: () =>
+      import('./components/horario-propuesta/horario-propuesta.component').then(
+        (m) => m.HorarioPropuestaComponent,
+      ),
   },
   {
     path: 'horario/bloques-protegidos',
@@ -106,6 +110,16 @@ export const routes: Routes = [
       import(
         './components/horario-disponibilidad/horario-disponibilidad.component'
       ).then((m) => m.HorarioDisponibilidadComponent),
+  },
+  {
+    // HOR-97: el docente consulta y descarga su horario
+    path: 'horario/mi-horario',
+    canActivate: [authGuard, roleGuard],
+    data: { allowedRoles: ['profesor'] },
+    loadComponent: () =>
+      import(
+        './components/horario-mi-horario/horario-mi-horario.component'
+      ).then((m) => m.HorarioMiHorarioComponent),
   },
   {
     path: 'horario',

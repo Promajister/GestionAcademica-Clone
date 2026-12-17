@@ -1,29 +1,16 @@
 import { Injectable, inject } from '@angular/core';
-import { HttpClient, HttpHeaders, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
 
-export type EstadoHorario = 'BORRADOR' | 'CERRADO';
+// Lectura de las clases del período para Grilla semanal (vistas por nivel, sala, docente y
+// salas libres) y la columna "Horario asignado" de Asignaturas, más la validación de cruces
+// (GEN-F03/F04). La generación de la propuesta está en HorarioApiService (página Propuesta).
+
 export type OrigenActividad = 'INTERNA' | 'EXTERNA';
 
-export type MotivoNoAsignada =
-  | 'SIN_CARGA'
-  | 'SIN_BLOQUES'
-  | 'SIN_SALA'
-  | 'SIN_DISPONIBILIDAD'
-  | 'SIN_BLOQUE_LIBRE';
-
-export interface NoAsignadaDTO {
-  id_curso: number;
-  codigo: string;
-  nombre: string;
-  grupo: string;
-  nivel: number;
-  motivo: MotivoNoAsignada;
-  detalle: string;
-  bloques_requeridos: number;
-  bloques_asignados: number;
-}
+// De qué horario viene una clase propia: el vigente o la propuesta guardada
+export type EstadoActividad = 'ACTIVO' | 'PROPUESTA' | 'BORRADOR';
 
 export interface ActividadDTO {
   id: string;
@@ -43,6 +30,8 @@ export interface ActividadDTO {
   sala: string | null;
   sala_externa: string | null;
   docentes: { id_usuario: number; nombre: string }[];
+  // Clases propias: ACTIVO (vigente) o PROPUESTA (guardada, aún no vigente). Externas: null
+  estado: EstadoActividad | null;
 }
 
 export interface SalaPropuestaDTO {
@@ -55,6 +44,7 @@ export interface SalaPropuestaDTO {
 export interface ActividadCruceDTO {
   id: string;
   codigo: string;
+  grupo: string;
   nombre: string;
   origen: OrigenActividad;
   sala: string | null;
@@ -82,117 +72,93 @@ export interface CruceDocenteDTO {
   mensaje: string;
 }
 
+// Clase que quedó dentro de un bloque protegido que alcanza a sus estudiantes o docentes
+export interface CruceProtegidoDTO {
+  protegido: string;
+  id_dia: number;
+  dia: string;
+  bloque_inicio: number;
+  bloque_fin: number;
+  actividades: ActividadCruceDTO[];
+  mensaje: string;
+}
+
 export interface ValidacionDTO {
   cruces_sala: CruceSalaDTO[];
   cruces_docente: CruceDocenteDTO[];
-  puede_cerrar: boolean;
+  cruces_protegido: CruceProtegidoDTO[];
+  sin_cruces: boolean;
 }
 
-export interface PropuestaDTO {
+// Clases del período: por plan, el horario vigente si existe; si no, la propuesta guardada
+export interface HorarioPeriodoDTO {
   year: number;
   periodo: number;
-  estado: EstadoHorario;
-  generado_en: string | null;
-  cerrado_en: string | null;
-  no_asignadas: NoAsignadaDTO[];
+  // ACTIVO, PROPUESTA, MIXTO (unos planes vigentes y otros en propuesta) o null si no hay clases propias
+  mostrando: 'ACTIVO' | 'PROPUESTA' | 'MIXTO' | null;
   salas: SalaPropuestaDTO[];
   actividades: ActividadDTO[];
   validacion: ValidacionDTO;
-  movimientos: number;
 }
 
-// GEN-F02: clase que se mueve y dónde se suelta
-export interface MoverPayload {
-  year: number;
-  periodo: number;
-  origen: OrigenActividad;
+// HOR-97: una clase del horario del docente que inició sesión
+export interface ClaseDocenteDTO {
   id_curso: number;
+  codigo: string;
+  nombre: string;
+  grupo: string;
+  nivel: number;
+  codigo_carrera: string | null;
   id_dia: number;
+  dia: string;
   bloque_inicio: number;
   bloque_fin: number;
-  id_sala: number | null;
-  hacia_dia: number;
-  hacia_bloque: number;
-  hacia_sala?: number;
+  hora_inicio: string;
+  hora_fin: string;
+  sala: string | null;
+  estado: EstadoActividad | null;
 }
 
-export interface ResultadoMovimientoDTO {
-  mensaje: string;
-  validacion: ValidacionDTO;
-  movimientos: number;
+// HOR-97: "Mi horario". Solo el horario guardado (vigente o propuesta guardada), nunca el borrador
+export interface MiHorarioDTO {
+  year: number;
+  periodo: number;
+  docente: { id_usuario: number; nombre: string };
+  mostrando: 'ACTIVO' | 'PROPUESTA' | 'MIXTO' | null;
+  // Hay horario guardado en el período, aunque el docente no tenga clases en él
+  horario_guardado: boolean;
+  clases: ClaseDocenteDTO[];
 }
 
-export interface ResultadoGeneracionDTO {
-  mensaje: string;
-  resumen: {
-    cursos: number;
-    cursos_completos: number;
-    bloques_asignados: number;
-    no_asignadas: number;
-  };
-}
-
-// GEN-F01..F04: propuesta de horario del semestre
 @Injectable({ providedIn: 'root' })
 export class PropuestaApiService {
   private http = inject(HttpClient);
-  private readonly baseUrl = `${environment.apiUrl}/horario/propuesta`;
+  private readonly baseUrl = `${environment.apiUrl}/horario/propuestas`;
 
-  // Las acciones que modifican exigen CsrfGuard: mismo token que guarda AuthService al iniciar sesión
-  private csrf() {
-    return {
-      headers: new HttpHeaders({
-        'X-CSRF-Token': localStorage.getItem('app.token') ?? '',
-      }),
-    };
+  // Período: 1 = primer semestre (niveles impares), 2 = segundo (niveles pares). Año en curso.
+  clases(periodo: number): Observable<HorarioPeriodoDTO> {
+    return this.http.get<HorarioPeriodoDTO>(`${this.baseUrl}/clases`, {
+      params: new HttpParams().set('periodo', String(periodo)),
+    });
   }
 
-  obtener(year: number, periodo: number): Observable<PropuestaDTO> {
-    const params = new HttpParams()
-      .set('year', String(year))
-      .set('periodo', String(periodo));
-    return this.http.get<PropuestaDTO>(this.baseUrl, { params });
+  // HOR-97: horario del docente que inició sesión en el período (año en curso)
+  miHorario(periodo: number): Observable<MiHorarioDTO> {
+    return this.http.get<MiHorarioDTO>(`${environment.apiUrl}/horario/mi-horario`, {
+      params: new HttpParams().set('periodo', String(periodo)),
+    });
   }
 
-  generar(year: number, periodo: number): Observable<ResultadoGeneracionDTO> {
-    return this.http.post<ResultadoGeneracionDTO>(
-      `${this.baseUrl}/generar`,
-      { year, periodo },
-      this.csrf(),
-    );
-  }
-
-  // GEN-F02: el cambio queda guardado al soltar y el back revalida el horario completo
-  mover(payload: MoverPayload): Observable<ResultadoMovimientoDTO> {
-    return this.http.patch<ResultadoMovimientoDTO>(
-      `${this.baseUrl}/mover`,
-      payload,
-      this.csrf(),
-    );
-  }
-
-  deshacer(year: number, periodo: number): Observable<ResultadoMovimientoDTO> {
-    return this.http.post<ResultadoMovimientoDTO>(
-      `${this.baseUrl}/deshacer`,
-      { year, periodo },
-      this.csrf(),
-    );
-  }
-
-  // GEN-F03: se rechaza (409) mientras existan cruces sin resolver
-  cerrar(year: number, periodo: number): Observable<{ mensaje: string }> {
-    return this.http.post<{ mensaje: string }>(
-      `${this.baseUrl}/cerrar`,
-      { year, periodo },
-      this.csrf(),
-    );
-  }
-
-  reabrir(year: number, periodo: number): Observable<{ mensaje: string }> {
-    return this.http.post<{ mensaje: string }>(
-      `${this.baseUrl}/reabrir`,
-      { year, periodo },
-      this.csrf(),
+  // GEN-F03/F04: cruces de un estado del horario (por defecto la propuesta guardada)
+  validacion(
+    periodo: number,
+    estado?: EstadoActividad,
+  ): Observable<ValidacionDTO & { year: number; periodo: number; estado: EstadoActividad }> {
+    let params = new HttpParams().set('periodo', String(periodo));
+    if (estado) params = params.set('estado', estado);
+    return this.http.get<ValidacionDTO & { year: number; periodo: number; estado: EstadoActividad }>(
+      `${this.baseUrl}/validacion`,
+      { params },
     );
   }
 }

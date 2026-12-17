@@ -34,8 +34,12 @@ export class AsignacionCargaComponent implements OnInit {
   profesorControl = new FormControl('');
   profesoresFiltradosMaterial!: Observable<ProfesorAsignable[]>;
 
-  semestreActual = 2; 
   yearActual = 2026;
+
+  // Filtros de la lista: nivel (o todos los pares/impares) y plan
+  readonly NIVELES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+  filtroNivel: number | 'PARES' | 'IMPARES' | 'TODOS' = 'PARES';
+  filtroPlan: number | 'TODOS' = 'TODOS';
 
   cursoSeleccionado: any = null;
   profesoresAsignados: { profesor: ProfesorAsignable; cantidad_horas: number }[] = [];
@@ -67,7 +71,8 @@ export class AsignacionCargaComponent implements OnInit {
   }
 
   cargarDatos() {
-    this.cargaDocenteService.obtenerCursos(this.semestreActual, this.yearActual).subscribe(res => {
+    // Todos los niveles: los filtros se aplican en pantalla
+    this.cargaDocenteService.obtenerCursos(null, this.yearActual).subscribe(res => {
       this.cursos = res;
     });
     this.cargaDocenteService.obtenerProfesores().subscribe(res => {
@@ -75,32 +80,52 @@ export class AsignacionCargaComponent implements OnInit {
     });
   }
 
+  // Nivel de un curso: el semestre de su malla
+  nivelDe(c: any): number {
+    return c.malla?.semestre ?? c.semestre;
+  }
+
+  planDe(c: any): string {
+    const p = c.malla?.plan;
+    return p ? `${p.codigo_carrera} · Plan ${p.year} v${p.version}` : 'Sin plan';
+  }
+
+  // Planes presentes en los cursos, para el filtro
+  get planes(): { id_plan: number; nombre: string }[] {
+    const vistos = new Map<number, string>();
+    for (const c of this.cursos) {
+      if (c.malla?.plan) vistos.set(c.malla.plan.id_plan, this.planDe(c));
+    }
+    return [...vistos].map(([id_plan, nombre]) => ({ id_plan, nombre })).sort((a, b) => a.nombre.localeCompare(b.nombre));
+  }
+
+  get etiquetaNivel(): string {
+    const f = this.filtroNivel;
+    if (f === 'PARES') return 'Semestres pares (2do semestre)';
+    if (f === 'IMPARES') return 'Semestres impares (1er semestre)';
+    if (f === 'TODOS') return 'Todos los semestres';
+    return `Semestre ${f}`;
+  }
+
+  get etiquetaPlan(): string {
+    return this.filtroPlan === 'TODOS' ? 'Todos los planes' : (this.planes.find(p => p.id_plan === this.filtroPlan)?.nombre ?? '');
+  }
+
   get cursosFiltrados() {
-    if (!this.textoBusquedaCurso) return this.cursos;
+    const f = this.filtroNivel;
     const termino = this.textoBusquedaCurso.toLowerCase();
-    return this.cursos.filter(c => 
-      c.asignatura?.nombre.toLowerCase().includes(termino) ||
-      c.codigo_asignatura.toLowerCase().includes(termino)
-    );
-  }
-  // Máximo de horas semanales de la asignatura seleccionada (HC + HT + HL)
-  get maxHorasAsignatura(): number {
-    const asig = this.cursoSeleccionado?.asignatura;
-    if (!asig) return 0;
-    return (asig.catedraSemanal || 0) + (asig.tallerSemanal || 0) + (asig.labSemanal || 0);
-  }
-
-  // Suma de horas actualmente ingresadas en la tabla para este curso
-  get totalHorasAsignadasCurso(): number {
-    return this.profesoresAsignados.reduce(
-      (total, item) => total + (Number(item.cantidad_horas) || 0),
-      0
-    );
-  }
-
-  // True si se excede el máximo permitido
-  get excedeLimiteHoras(): boolean {
-    return this.totalHorasAsignadasCurso > this.maxHorasAsignatura;
+    return this.cursos
+      .filter(c => {
+        const n = this.nivelDe(c);
+        return f === 'TODOS' || (f === 'PARES' ? n % 2 === 0 : f === 'IMPARES' ? n % 2 === 1 : n === f);
+      })
+      .filter(c => this.filtroPlan === 'TODOS' || c.malla?.plan?.id_plan === this.filtroPlan)
+      .filter(c =>
+        !termino ||
+        c.asignatura?.nombre.toLowerCase().includes(termino) ||
+        c.codigo_asignatura.toLowerCase().includes(termino)
+      )
+      .sort((a, b) => this.nivelDe(a) - this.nivelDe(b) || a.codigo_asignatura.localeCompare(b.codigo_asignatura) || a.grupo.localeCompare(b.grupo));
   }
 
   seleccionarCurso(curso: any) {
@@ -113,6 +138,58 @@ export class AsignacionCargaComponent implements OnInit {
     } else {
       this.profesoresAsignados = [];
     }
+  }
+
+  // HOR-94: horas semanales del curso según su tipo (cátedra, taller o laboratorio),
+  // con el mismo criterio que usa el generador del horario
+  horasDelCurso(curso: any): number {
+    const a = curso?.asignatura;
+    if (!a) return 0;
+    if (curso.tipo === 'TALLER') return a.tallerSemanal ?? 0;
+    if (curso.tipo === 'LABORATORIO') return a.labSemanal ?? 0;
+    return a.catedraSemanal ?? 0;
+  }
+
+  get totalHorasCurso(): number {
+    return this.horasDelCurso(this.cursoSeleccionado);
+  }
+
+  get tipoCursoTexto(): string {
+    const tipo = this.cursoSeleccionado?.tipo;
+    return tipo === 'TALLER' ? 'taller' : tipo === 'LABORATORIO' ? 'laboratorio' : 'cátedra';
+  }
+
+  // Suma de las horas de la tabla, entre todos los profesores del curso
+  get totalHorasAsignadasCurso(): number {
+    return this.profesoresAsignados.reduce((total, item) => total + (Number(item.cantidad_horas) || 0), 0);
+  }
+
+  // Límite: las horas del curso según su tipo, las mismas de "Asignar total". Sin horas definidas
+  // no hay límite, porque en ese caso se ingresan a mano
+  get excedeLimiteHoras(): boolean {
+    return this.totalHorasCurso > 0 && this.totalHorasAsignadasCurso > this.totalHorasCurso;
+  }
+
+  // HOR-94 CA1: con un clic, el profesor queda con el total de horas del curso
+  asignarTotal(item: { cantidad_horas: number }) {
+    item.cantidad_horas = this.totalHorasCurso;
+  }
+
+  // HOR-94 CA2: carga total del profesor con las horas que se le están asignando en este curso.
+  // El total del servidor ya incluye lo guardado para este curso: se reemplaza por lo de la tabla.
+  cargaTotal(item: { profesor: ProfesorAsignable; cantidad_horas: number }): number | null {
+    const guardada = this.cargaGuardada(item);
+    if (guardada === null) return null;
+    const enEsteCurso =
+      this.cursoSeleccionado?.cargaDocentes?.find((c: any) => c.id_usuario === item.profesor.id_usuario)
+        ?.cantidad_horas ?? 0;
+    return guardada - enEsteCurso + (Number(item.cantidad_horas) || 0);
+  }
+
+  // Carga total guardada del profesor (todas sus asignaturas). null si no está en la lista de
+  // profesores activos (p. ej. un docente desactivado que conserva una carga antigua)
+  cargaGuardada(item: { profesor: ProfesorAsignable }): number | null {
+    return item.profesor.total_horas_asignadas ?? null;
   }
 
   // Se activa cuando seleccionas a alguien de la lista desplegable de Material

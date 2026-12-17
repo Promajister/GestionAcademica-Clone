@@ -7,7 +7,7 @@ import {
 import { Prisma, TipoCurso, TipoOrigen } from '@prisma/client';
 import { PrismaService } from 'prisma/prisma.service';
 
-import { CreateAsignaturaDto } from './dto/create-asignatura.dto';
+import { CreateAsignaturaDto, GrupoDto } from './dto/create-asignatura.dto';
 import { UpdateAsignaturaDto } from './dto/update-asignatura.dto';
 import { QueryAsignaturaDto } from './dto/query-asignatura.dto';
 import { BloquesService } from '../bloques/bloques.service';
@@ -27,6 +27,7 @@ const INCLUDE_ASIGNATURA = {
   },
   cursos: {
     include: {
+      _count: { select: { cargaDocentes: true } },
       horariosExternos: {
         include: {
           sala: true,
@@ -48,6 +49,14 @@ function normalizarOrigen(origen: string): TipoOrigen {
   return TipoOrigen.EXTERNA;
 }
 
+// `curso.semestre` es el período del año (1 = primer semestre, 2 = segundo), no el nivel:
+// los niveles impares se dictan en el primer semestre y los pares en el segundo.
+// `datos.semestre` / `dto.semestre` de este servicio es el nivel de la malla.
+const periodoDeNivel = (nivel: number) => (nivel % 2 === 1 ? 1 : 2);
+
+// Los cursos nuevos quedan en el año en curso (el mismo que usa la propuesta de horario)
+const yearCursos = () => new Date().getFullYear();
+
 @Injectable()
 export class AsignaturasService {
   constructor(
@@ -59,6 +68,29 @@ export class AsignaturasService {
     if (origen !== TipoOrigen.EXTERNA && bloques?.length) {
       throw new BadRequestException(
         'Solo las asignaturas externas permiten fijar bloques bloqueados.',
+      );
+    }
+  }
+
+  // Los bloques fijos de una externa deben sumar sus bloques semanales
+  // (cátedra + taller + laboratorio). Cada fila cuenta bloque_fin - bloque_inicio + 1
+  private assertBloquesFijosCoinciden(
+    bloques: { bloque_inicio: number; bloque_fin: number }[],
+    semanales: number,
+  ) {
+    // Un rango invertido lo rechaza crearExternos con su propio mensaje
+    if (bloques.some((b) => b.bloque_fin < b.bloque_inicio)) return;
+    const fijos = bloques.reduce(
+      (total, b) => total + (b.bloque_fin - b.bloque_inicio + 1),
+      0,
+    );
+    this.assertTotalFijos(fijos, semanales);
+  }
+
+  private assertTotalFijos(fijos: number, semanales: number) {
+    if (fijos !== semanales) {
+      throw new BadRequestException(
+        `Los bloques fijos (${fijos}) no coinciden con los bloques semanales de la asignatura (${semanales})`,
       );
     }
   }
@@ -78,7 +110,13 @@ export class AsignaturasService {
     const catedra = dto.catedraSemanal ?? dto.bloques_semanales ?? 4;
     const taller = dto.tallerSemanal ?? 0;
     const lab = dto.labSemanal ?? 0;
-    const inscritos = dto.cupo ?? 22;
+    const grupos = this.gruposDe(dto, origen);
+    if (origen === TipoOrigen.EXTERNA && dto.bloques_externos?.length) {
+      this.assertBloquesFijosCoinciden(
+        dto.bloques_externos,
+        catedra + taller + lab,
+      );
+    }
 
     const existente = await this.prisma.asignatura.findUnique({
       where: { codigo: dto.codigo },
@@ -118,16 +156,11 @@ export class AsignaturasService {
           },
         });
 
-        const curso = await tx.curso.create({
-          data: {
-            tipo: TipoCurso.CATEDRA,
-            grupo: 'A',
-            inscritos,
-            year: 2026,
-            semestre: dto.semestre,
-            codigo_asignatura: dto.codigo,
-            id_malla: nuevaMalla.id_malla,
-          },
+        // Un curso por grupo; los bloques fijos de una externa van en el primero
+        const curso = await this.crearGrupos(tx, grupos, {
+          codigo: dto.codigo,
+          semestre: dto.semestre,
+          id_malla: nuevaMalla.id_malla,
         });
 
         if (origen === TipoOrigen.EXTERNA && dto.bloques_externos?.length) {
@@ -172,16 +205,11 @@ export class AsignaturasService {
         },
       });
 
-      const curso = await tx.curso.create({
-        data: {
-          tipo: TipoCurso.CATEDRA,
-          grupo: 'A',
-          inscritos,
-          year: 2026,
-          semestre: dto.semestre,
-          codigo_asignatura: dto.codigo,
-          id_malla: malla.id_malla,
-        },
+      // Un curso por grupo; los bloques fijos de una externa van en el primero
+      const curso = await this.crearGrupos(tx, grupos, {
+        codigo: dto.codigo,
+        semestre: dto.semestre,
+        id_malla: malla.id_malla,
       });
 
       if (origen === TipoOrigen.EXTERNA && dto.bloques_externos?.length) {
@@ -270,6 +298,10 @@ export class AsignaturasService {
         throw new NotFoundException(`El plan ${dto.id_plan} no existe`);
     }
 
+    if (origen === TipoOrigen.EXTERNA) {
+      await this.validarBloquesFijosAlActualizar(codigo, dto, actual);
+    }
+
     await this.prisma.$transaction(async (tx) => {
       // 1. Actualizar Asignatura
       const dataAsig: Prisma.AsignaturaUpdateInput = {};
@@ -308,23 +340,47 @@ export class AsignaturasService {
         });
       }
 
-      // 3. Actualizar Curso por defecto
-      let curso = await tx.curso.findFirst({
+      // 3. Actualizar los cursos de la malla: uno por grupo
+      const cursosMalla = await tx.curso.findMany({
+        where: {
+          codigo_asignatura: codigo,
+          tipo: TipoCurso.CATEDRA,
+          ...(malla && {
+            OR: [{ id_malla: malla.id_malla }, { id_malla: null }],
+          }),
+        },
+        include: { _count: { select: { cargaDocentes: true } } },
+        orderBy: { id_curso: 'asc' },
+      });
+      if (dto.grupos !== undefined) {
+        await this.sincronizarGrupos(
+          tx,
+          cursosMalla,
+          this.gruposDe(dto, origen),
+          {
+            codigo,
+            semestre:
+              dto.semestre ?? actual.semestre ?? cursosMalla[0]?.semestre ?? 1,
+            id_malla: malla?.id_malla ?? null,
+          },
+        );
+      } else if (dto.cupo !== undefined && cursosMalla[0]) {
+        await tx.curso.update({
+          where: { id_curso: cursosMalla[0].id_curso },
+          data: { inscritos: dto.cupo },
+        });
+      }
+      // Si cambia el nivel, el período de todos los grupos se ajusta a su paridad
+      if (dto.semestre !== undefined && cursosMalla.length) {
+        await tx.curso.updateMany({
+          where: { id_curso: { in: cursosMalla.map((c) => c.id_curso) } },
+          data: { semestre: periodoDeNivel(dto.semestre) },
+        });
+      }
+      const curso = await tx.curso.findFirst({
         where: { codigo_asignatura: codigo },
         orderBy: { id_curso: 'asc' },
       });
-
-      if (curso) {
-        if (dto.cupo !== undefined || dto.semestre !== undefined) {
-          curso = await tx.curso.update({
-            where: { id_curso: curso.id_curso },
-            data: {
-              ...(dto.cupo !== undefined && { inscritos: dto.cupo }),
-              ...(dto.semestre !== undefined && { semestre: dto.semestre }),
-            },
-          });
-        }
-      }
 
       // 4. Actualizar Bloques Externos
       if (dto.bloques_externos !== undefined && curso) {
@@ -340,6 +396,43 @@ export class AsignaturasService {
     });
 
     return this.findOne(codigo);
+  }
+
+  // Bloques semanales nuevos (si se envían) o los guardados. Se valida al enviar bloques
+  // fijos, o al cambiar las horas de una externa que ya tiene bloques fijos
+  private async validarBloquesFijosAlActualizar(
+    codigo: string,
+    dto: UpdateAsignaturaDto,
+    actual: {
+      catedraSemanal: number;
+      tallerSemanal: number;
+      labSemanal: number;
+    },
+  ) {
+    const catedra =
+      dto.catedraSemanal ?? dto.bloques_semanales ?? actual.catedraSemanal;
+    const taller = dto.tallerSemanal ?? actual.tallerSemanal;
+    const lab = dto.labSemanal ?? actual.labSemanal;
+    const semanales = catedra + taller + lab;
+
+    if (dto.bloques_externos?.length) {
+      this.assertBloquesFijosCoinciden(dto.bloques_externos, semanales);
+      return;
+    }
+    if (dto.bloques_externos !== undefined) return;
+
+    const semanalesActuales =
+      actual.catedraSemanal + actual.tallerSemanal + actual.labSemanal;
+    if (semanales === semanalesActuales) return;
+
+    // Los bloques fijos se guardan en el primer curso (ver update, paso 4)
+    const curso = await this.prisma.curso.findFirst({
+      where: { codigo_asignatura: codigo },
+      orderBy: { id_curso: 'asc' },
+      select: { _count: { select: { horariosExternos: true } } },
+    });
+    const fijos = curso?._count.horariosExternos ?? 0;
+    if (fijos > 0) this.assertTotalFijos(fijos, semanales);
   }
 
   // ---------- DELETE ----------
@@ -387,6 +480,96 @@ export class AsignaturasService {
     return { mensaje: 'Asignatura eliminada correctamente.' };
   }
 
+  // Grupos pedidos, o un solo grupo A con el cupo indicado
+  private gruposDe(
+    dto: { grupos?: GrupoDto[]; cupo?: number },
+    origen: TipoOrigen,
+  ): GrupoDto[] {
+    const grupos = dto.grupos?.length
+      ? dto.grupos
+      : [{ grupo: 'A', cupo: dto.cupo ?? 22 }];
+    if (new Set(grupos.map((g) => g.grupo)).size !== grupos.length) {
+      throw new BadRequestException('Hay grupos repetidos');
+    }
+    if (origen === TipoOrigen.EXTERNA && grupos.length > 1) {
+      throw new BadRequestException(
+        'Las asignaturas externas tienen un solo grupo: sus bloques son fijos',
+      );
+    }
+    return [...grupos].sort((a, b) => a.grupo.localeCompare(b.grupo));
+  }
+
+  private async crearGrupos(
+    tx: Prisma.TransactionClient,
+    grupos: GrupoDto[],
+    datos: { codigo: string; semestre: number; id_malla: number },
+  ) {
+    const cursos: Prisma.CursoGetPayload<object>[] = [];
+    for (const g of grupos) {
+      cursos.push(
+        await tx.curso.create({
+          data: {
+            tipo: TipoCurso.CATEDRA,
+            grupo: g.grupo,
+            inscritos: g.cupo,
+            year: yearCursos(),
+            semestre: periodoDeNivel(datos.semestre),
+            codigo_asignatura: datos.codigo,
+            id_malla: datos.id_malla,
+          },
+        }),
+      );
+    }
+    return cursos[0];
+  }
+
+  // Deja los cursos de la malla iguales a los grupos pedidos. Un grupo con docente asignado
+  // no se elimina: primero se quita su carga en Carga docente
+  private async sincronizarGrupos(
+    tx: Prisma.TransactionClient,
+    cursos: {
+      id_curso: number;
+      grupo: string;
+      inscritos: number;
+      _count: { cargaDocentes: number };
+    }[],
+    grupos: GrupoDto[],
+    datos: { codigo: string; semestre: number; id_malla: number | null },
+  ) {
+    for (const c of cursos) {
+      if (grupos.some((g) => g.grupo === c.grupo)) continue;
+      if (c._count.cargaDocentes > 0) {
+        throw new ConflictException(
+          `El grupo ${c.grupo} tiene docente asignado en Carga docente; quítalo allí antes de eliminar el grupo`,
+        );
+      }
+      await tx.curso.delete({ where: { id_curso: c.id_curso } });
+    }
+    for (const g of grupos) {
+      const c = cursos.find((x) => x.grupo === g.grupo);
+      if (c) {
+        if (c.inscritos !== g.cupo) {
+          await tx.curso.update({
+            where: { id_curso: c.id_curso },
+            data: { inscritos: g.cupo },
+          });
+        }
+        continue;
+      }
+      await tx.curso.create({
+        data: {
+          tipo: TipoCurso.CATEDRA,
+          grupo: g.grupo,
+          inscritos: g.cupo,
+          year: yearCursos(),
+          semestre: periodoDeNivel(datos.semestre),
+          codigo_asignatura: datos.codigo,
+          id_malla: datos.id_malla,
+        },
+      });
+    }
+  }
+
   private formatearAsignatura(
     a: AsignaturaConRelaciones,
     filtroPlanId?: number,
@@ -421,6 +604,20 @@ export class AsignaturasService {
       bloques_semanales: a.catedraSemanal + a.tallerSemanal + a.labSemanal,
       origen: a.origen,
       cupo: curso?.inscritos ?? 22,
+      // Grupos (cursos de cátedra) de la malla mostrada
+      grupos: a.cursos
+        .filter(
+          (c) =>
+            c.tipo === TipoCurso.CATEDRA &&
+            (!malla || c.id_malla == null || c.id_malla === malla.id_malla),
+        )
+        .sort((x, y) => x.grupo.localeCompare(y.grupo))
+        .map((c) => ({
+          id_curso: c.id_curso,
+          grupo: c.grupo,
+          cupo: c.inscritos,
+          con_carga: c._count.cargaDocentes > 0,
+        })),
       id_plan: malla?.id_plan ?? null,
       semestre: malla?.semestre ?? null,
       plan: malla?.plan

@@ -7,6 +7,7 @@ import { TipoOrigen } from '@prisma/client';
 
 import { AsignarCargaDto } from './dto/create-carga.dto';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { horasSemanalesDelCurso } from '../common/horas-curso';
 
 @Injectable()
 export class CargaDocenteService {
@@ -36,18 +37,21 @@ export class CargaDocenteService {
   }
 
   // Resuelve CA2 (Identificar pendientes). Solo asignaturas propias.
+  // Sin semestre se listan todos los niveles; cada curso trae su malla y plan para filtrar en pantalla
   async obtenerCursosConEstadoPendiente(
-    semestreActual: number,
+    semestreActual: number | undefined,
     yearActual: number,
   ) {
     const cursos = await this.prisma.curso.findMany({
       where: {
-        semestre: semestreActual,
+        // `semestre` del filtro es el nivel de la malla (curso.semestre es el período del año)
+        ...(semestreActual != null && { malla: { semestre: semestreActual } }),
         year: yearActual,
         asignatura: { origen: TipoOrigen.INTERNA },
       },
       include: {
         asignatura: true,
+        malla: { include: { plan: true } },
         cargaDocentes: {
           include: { profesor: { include: { usuario: true } } },
         },
@@ -77,19 +81,16 @@ export class CargaDocenteService {
       );
     }
 
-    const maxHorasRamo =
-      curso.asignatura.catedraSemanal +
-      curso.asignatura.tallerSemanal +
-      curso.asignatura.labSemanal;
-
-    const totalHorasEnviadas = dto.profesores.reduce(
-      (acum, prof) => acum + prof.cantidad_horas,
+    // Entre todos los profesores no se superan las horas semanales del curso, que dependen de su
+    // tipo (cátedra, taller o laboratorio). Sin horas definidas para ese tipo no hay límite
+    const horasCurso = horasSemanalesDelCurso(curso.tipo, curso.asignatura);
+    const horasAsignadas = dto.profesores.reduce(
+      (total, prof) => total + prof.cantidad_horas,
       0,
     );
-
-    if (totalHorasEnviadas > maxHorasRamo) {
+    if (horasCurso > 0 && horasAsignadas > horasCurso) {
       throw new BadRequestException(
-        `La suma de horas asignadas (${totalHorasEnviadas} hrs) supera el máximo semanal de la asignatura (${maxHorasRamo} hrs)`,
+        `La suma de horas asignadas (${horasAsignadas} hrs) supera las horas semanales del curso (${horasCurso} hrs)`,
       );
     }
 

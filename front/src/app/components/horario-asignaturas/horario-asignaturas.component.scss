@@ -315,6 +315,18 @@
   }
 }
 
+.bloques-resumen .bloque-pill--propia {
+  background: #e0f2fe;
+  color: #075985;
+}
+
+// Clase de la propuesta guardada (aún no hay horario vigente)
+.bloques-resumen .bloque-pill--de-propuesta {
+  background: #ede9fe;
+  color: #5b21b6;
+  border: 1px dashed #a78bfa;
+}
+
 .propia-pending-note {
   display: inline-flex;
   align-items: center;
@@ -475,6 +487,60 @@
 }
 
 /* SECCIÓN BLOQUES EXTERNOS */
+/* GRUPOS DE UNA ASIGNATURA PROPIA */
+.grupos-section {
+  border: 1px solid #bae6fd;
+  background: #f8fcff;
+  border-radius: 12px;
+  padding: 14px 16px;
+  margin-bottom: 18px;
+
+  .grupos-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    margin-bottom: 10px;
+
+    > div {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    strong {
+      font-size: 14px;
+      color: #0c4a6e;
+    }
+
+    .muted {
+      font-size: 12px;
+      color: #64748b;
+    }
+  }
+
+  .grupo-fila {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+
+    .grupo-letra {
+      min-width: 72px;
+      font-weight: 700;
+      color: #0f172a;
+    }
+
+    mat-form-field {
+      width: 180px;
+      margin-bottom: -1.25em;
+    }
+
+    & + .grupo-fila {
+      margin-top: 14px;
+    }
+  }
+}
+
 .bloques-externos-section {
   border: 1px solid #fed7aa;
   background: #fffdfa;
@@ -510,6 +576,17 @@
       margin: 2px 0 0;
       font-size: 12px;
       color: #7c2d12;
+    }
+
+    // Deben coincidir con los bloques semanales de la asignatura
+    p.bloques-contador {
+      margin-top: 6px;
+      font-weight: 700;
+      color: #b91c1c;
+
+      &.bloques-contador--ok {
+        color: #15803d;
+      }
     }
   }
 
@@ -560,9 +637,26 @@
     display: grid;
     grid-template-columns: 1.2fr 1fr 1fr;
     gap: 10px;
+  }
 
-    mat-form-field {
-      margin-bottom: -1.25em;
+  // Clase incompleta o con rango inválido: no se puede guardar
+  .bloque-fila-alerta {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 10px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: #fef2f2;
+    border: 1px solid #fecaca;
+    color: #b91c1c;
+    font-size: 12px;
+    font-weight: 600;
+
+    mat-icon {
+      font-size: 16px;
+      width: 16px;
+      height: 16px;
     }
   }
 
@@ -577,9 +671,9 @@
       margin-bottom: 8px;
     }
 
+    // subscriptSizing="dynamic": el error solo ocupa espacio cuando aparece
     .sala-field {
       width: 100%;
-      margin-bottom: -1.25em;
     }
   }
 }

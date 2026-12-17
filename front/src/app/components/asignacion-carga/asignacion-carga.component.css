@@ -73,3 +73,56 @@
   background: rgba(2, 132, 199, 0.25);
   color: #7dd3fc;
 }
+/* HOR-94: total de horas del curso y botón "Asignar total" */
+.horas-curso {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 0;
+  font-size: 14px;
+  color: #475569;
+}
+.horas-curso mat-icon { font-size: 18px; width: 18px; height: 18px; color: #0284c7; }
+.horas-curso--sin { color: #92400e; }
+.horas-curso--sin mat-icon { color: #d97706; }
+
+.horas-celda { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+.btn-total {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border: 1px solid #bae6fd;
+  border-radius: 6px;
+  background: #e0f2fe;
+  color: #0369a1;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.btn-total mat-icon { font-size: 16px; width: 16px; height: 16px; }
+.btn-total:hover:not(:disabled) { background: #bae6fd; }
+.btn-total:disabled { opacity: 0.5; cursor: default; }
+
+.carga-guardada { display: block; color: #64748b; font-size: 11px; }
+
+/* Límite de horas semanales del curso */
+.limite-horas {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0 0;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.limite-horas--excedido {
+  background: #fee2e2;
+  color: #b91c1c;
+}

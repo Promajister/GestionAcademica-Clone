@@ -3,6 +3,7 @@ import { HttpClient, HttpHeaders, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { SalaDTO } from './salas-api.service';
+import type { ValidacionDTO } from './propuesta-api.service';
 
 export type OrigenAsignatura = 'PROPIA' | 'EXTERNA' | 'INTERNA';
 export type DiaSemana = 'LUNES' | 'MARTES' | 'MIERCOLES' | 'JUEVES' | 'VIERNES';
@@ -68,6 +69,14 @@ export interface CursoDTO {
   bloques_horarios: BloqueHorarioDTO[];
 }
 
+// Grupo (sección) de una asignatura propia: cada uno es un curso con su cupo y su docente
+export interface GrupoAsignaturaDTO {
+  id_curso?: number;
+  grupo: string;
+  cupo: number;
+  con_carga?: boolean;
+}
+
 export interface AsignaturaDTO {
   id_asignatura?: string | number;
   codigo: string;
@@ -82,6 +91,7 @@ export interface AsignaturaDTO {
   id_plan: number;
   plan?: PlanDTO;
   cursos?: CursoDTO[];
+  grupos?: GrupoAsignaturaDTO[];
 }
 
 export interface CreateAsignaturaPayload {
@@ -96,6 +106,7 @@ export interface CreateAsignaturaPayload {
   cupo: number;
   origen: string;
   bloques_externos?: BloqueExternoPayload[];
+  grupos?: { grupo: string; cupo: number }[];
 }
 
 export type UpdateAsignaturaPayload = Partial<CreateAsignaturaPayload>;
@@ -108,7 +119,8 @@ export type AlcanceBloqueProtegidoUI =
   | 'ESTUDIANTES'
   | 'PRACTICA_PREPRACTICA'
   | 'ACADEMICOS'
-  | 'ACADEMICO_INDIVIDUAL';
+  | 'ACADEMICO_INDIVIDUAL'
+  | 'SALA';
 
 export interface BloqueProtegidoDTO {
   id_bloque_protegido: number;
@@ -126,6 +138,9 @@ export interface BloqueProtegidoDTO {
   semestre?: number | null;
   contrato?: string | null;
   id_usuario?: number | null;
+  // Alcance SALA: la sala reservada
+  id_sala?: number | null;
+  sala?: { id_sala: number; nombre: string } | null;
   carrera?: { codigo: string; nombre: string } | null;
   profesor?: {
     id_usuario: number;
@@ -145,6 +160,7 @@ export interface CreateBloqueProtegidoPayload {
   semestre?: number;
   contrato?: string;
   id_usuario?: number;
+  id_sala?: number;
 }
 
 export interface ProfesorItemDTO {
@@ -174,6 +190,128 @@ export interface MiDisponibilidadDTO {
   contratos_habilitados: string[];
   bloques: BloqueDisponibleDTO[];
 }
+
+// ---------- PROPUESTA DE HORARIO (HU Generar propuesta) ----------
+// Lo que se asigna son CURSOS (no asignaturas). La propuesta es por plan y
+// período (1 = primer semestre: niveles impares; 2 = segundo: niveles pares).
+// Estados en el back: BORRADOR (generado, sin guardar) y PROPUESTA (guardada).
+export type TipoCurso = 'CATEDRA' | 'TALLER' | 'LABORATORIO';
+
+export type EstadoCursoPropuesta = 'ASIGNADO' | 'PARCIAL' | 'NO_ASIGNADO';
+
+export type EstadoPropuesta = 'BORRADOR' | 'PROPUESTA';
+
+// Motivos por los que el algoritmo no pudo ubicar (todos o parte de) los bloques de un curso
+export type MotivoNoAsignado =
+  | 'SIN_BLOQUES_LIBRES' // no quedan pares de bloques libres en el nivel
+  | 'DOCENTE_SIN_DISPONIBILIDAD' // docente por horas sin disponibilidad compatible (sin declarar = 0 bloques)
+  | 'DOCENTE_OCUPADO' // el docente ya tiene otros cursos en los bloques en que está disponible
+  | 'SIN_SALA_CON_CAPACIDAD'; // hay bloques posibles, pero ninguna sala libre con capacidad
+
+// Advertencias: no detienen ni alteran la generación, solo se informan
+export type AdvertenciaCursoPropuesta =
+  | 'SIN_DOCENTE' // curso sin docente asignado: se asume siempre disponible
+  | 'SIN_INSCRITOS'; // curso con 0 inscritos: no se valida la capacidad de la sala
+
+export interface DocentePropuestaDTO {
+  id_usuario: number;
+  nombre: string;
+  contrato: 'PLANTA' | 'HORAS';
+}
+
+// Una sesión = bloques consecutivos del mismo día (normalmente un par: 1-2, 3-4, 5-6...)
+export interface SesionPropuestaDTO {
+  dia: DiaSemana;
+  bloque_inicio: number;
+  bloque_fin: number;
+  id_sala: number;
+  sala_nombre: string;
+}
+
+export interface CursoPropuestaDTO {
+  id_curso: number;
+  tipo: TipoCurso;
+  grupo: string;
+  codigo_asignatura: string;
+  nombre_asignatura: string;
+  nivel: number;
+  bloques_requeridos: number;
+  inscritos: number;
+  docentes: DocentePropuestaDTO[];
+  sesiones: SesionPropuestaDTO[];
+  estado: EstadoCursoPropuesta;
+  motivo: MotivoNoAsignado | null; // solo justo después de generar
+  detalle_motivo: string | null;
+  advertencias: AdvertenciaCursoPropuesta[];
+}
+
+export interface ResumenPropuestaDTO {
+  total_cursos: number;
+  asignados: number;
+  parciales: number;
+  no_asignados: number;
+  sin_docente: number;
+  sin_inscritos: number;
+}
+
+export interface AsignaturaSinCursosDTO {
+  codigo: string;
+  nombre: string;
+  nivel: number;
+}
+
+export interface PropuestaHorarioDTO {
+  id_plan: number;
+  codigo_carrera: string;
+  periodo: number;
+  year: number;
+  estado: EstadoPropuesta | null; // null: no hay borrador ni propuesta guardada
+  con_motivos: boolean; // los motivos no se guardan: solo vienen al generar
+  niveles: number[]; // niveles del plan que se dictan en el período
+  cursos: CursoPropuestaDTO[];
+  resumen: ResumenPropuestaDTO;
+  asignaturas_sin_cursos: AsignaturaSinCursosDTO[];
+  // Cruces del plan contra el resto del período (null si no hay nada).
+  // Los de sala y docente impiden guardar; los de bloques protegidos solo se avisan.
+  validacion: ValidacionDTO | null;
+  // GEN-F02: avisos del último movimiento (ej. docente por horas sin disponibilidad)
+  avisos?: string[];
+}
+
+export interface PlanPeriodoPayload {
+  id_plan: number;
+  periodo: number;
+}
+
+// GEN-F02: mover una sesión del borrador (o cambiarle la sala)
+export interface MoverSesionPayload extends PlanPeriodoPayload {
+  id_curso: number;
+  desde_dia: DiaSemana;
+  desde_bloque: number; // primer bloque de la sesión
+  hacia_dia: DiaSemana;
+  hacia_bloque: number;
+  hacia_sala?: number; // si se omite, se queda en su sala
+  // Qué se mueve: el borrador (por defecto) o la propuesta guardada (desde Grilla semanal)
+  estado?: 'BORRADOR' | 'PROPUESTA';
+}
+
+export const TIPO_CURSO_LABEL: Record<TipoCurso, string> = {
+  CATEDRA: 'Cátedra',
+  TALLER: 'Taller',
+  LABORATORIO: 'Laboratorio',
+};
+
+export const MOTIVO_NO_ASIGNADO_LABEL: Record<MotivoNoAsignado, string> = {
+  SIN_BLOQUES_LIBRES: 'Sin bloques libres',
+  DOCENTE_SIN_DISPONIBILIDAD: 'Docente sin disponibilidad',
+  DOCENTE_OCUPADO: 'Docente ocupado',
+  SIN_SALA_CON_CAPACIDAD: 'Sin sala con capacidad',
+};
+
+export const ADVERTENCIA_LABEL: Record<AdvertenciaCursoPropuesta, string> = {
+  SIN_DOCENTE: 'Sin docente',
+  SIN_INSCRITOS: 'Sin inscritos',
+};
 
 @Injectable({ providedIn: 'root' })
 export class HorarioApiService {
@@ -266,6 +404,7 @@ export class HorarioApiService {
     codigo_carrera?: string;
     semestre?: number;
     id_usuario?: number;
+    id_sala?: number;
   }): Observable<BloqueProtegidoDTO[]> {
     let p = new HttpParams();
     if (params?.alcance) p = p.set('alcance', params.alcance);
@@ -276,6 +415,7 @@ export class HorarioApiService {
       p = p.set('semestre', String(params.semestre));
     if (params?.id_usuario != null)
       p = p.set('id_usuario', String(params.id_usuario));
+    if (params?.id_sala != null) p = p.set('id_sala', String(params.id_sala));
 
     return this.http.get<BloqueProtegidoDTO[]>(
       `${this.baseUrl}/bloques-protegidos`,
@@ -310,8 +450,8 @@ export class HorarioApiService {
 
   createBloqueProtegido(
     payload: CreateBloqueProtegidoPayload,
-  ): Observable<{ mensaje: string; total_creados?: number }> {
-    return this.http.post<{ mensaje: string; total_creados?: number }>(
+  ): Observable<{ mensaje: string; total_creados?: number; advertencias?: string[] }> {
+    return this.http.post<{ mensaje: string; total_creados?: number; advertencias?: string[] }>(
       `${this.baseUrl}/bloques-protegidos`,
       payload,
     );
@@ -376,5 +516,69 @@ export class HorarioApiService {
         }),
       },
     );
+  }
+
+  // ---------- PROPUESTA DE HORARIO ----------
+  private csrfHeaders(): HttpHeaders {
+    return new HttpHeaders({
+      'X-CSRF-Token': localStorage.getItem('app.token') ?? '',
+    });
+  }
+
+  private planPeriodoParams(p: PlanPeriodoPayload): HttpParams {
+    return new HttpParams()
+      .set('id_plan', String(p.id_plan))
+      .set('periodo', String(p.periodo));
+  }
+
+  // Borrador si existe; si no, la propuesta guardada (estado null si no hay nada)
+  getPropuesta(p: PlanPeriodoPayload): Observable<PropuestaHorarioDTO> {
+    return this.http.get<PropuestaHorarioDTO>(`${this.baseUrl}/propuestas`, {
+      params: this.planPeriodoParams(p),
+    });
+  }
+
+  // Genera y guarda el resultado como BORRADOR (reemplaza el anterior)
+  generarPropuesta(p: PlanPeriodoPayload): Observable<PropuestaHorarioDTO> {
+    return this.http.post<PropuestaHorarioDTO>(
+      `${this.baseUrl}/propuestas/generar`,
+      p,
+      { headers: this.csrfHeaders() },
+    );
+  }
+
+  // El borrador pasa a PROPUESTA (reemplaza la propuesta guardada anterior)
+  guardarPropuesta(p: PlanPeriodoPayload): Observable<PropuestaHorarioDTO> {
+    return this.http.post<PropuestaHorarioDTO>(
+      `${this.baseUrl}/propuestas/guardar`,
+      p,
+      { headers: this.csrfHeaders() },
+    );
+  }
+
+  // GEN-F02: copia la propuesta guardada a un borrador para editarla
+  editarPropuesta(p: PlanPeriodoPayload): Observable<PropuestaHorarioDTO> {
+    return this.http.post<PropuestaHorarioDTO>(
+      `${this.baseUrl}/propuestas/editar`,
+      p,
+      { headers: this.csrfHeaders() },
+    );
+  }
+
+  // GEN-F02: mueve una sesión del borrador; responde el borrador revalidado
+  moverSesion(p: MoverSesionPayload): Observable<PropuestaHorarioDTO> {
+    return this.http.patch<PropuestaHorarioDTO>(
+      `${this.baseUrl}/propuestas/mover`,
+      p,
+      { headers: this.csrfHeaders() },
+    );
+  }
+
+  // Elimina el borrador; la propuesta guardada no se toca
+  descartarBorrador(p: PlanPeriodoPayload): Observable<PropuestaHorarioDTO> {
+    return this.http.delete<PropuestaHorarioDTO>(`${this.baseUrl}/propuestas`, {
+      params: this.planPeriodoParams(p),
+      headers: this.csrfHeaders(),
+    });
   }
 }

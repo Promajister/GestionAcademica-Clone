@@ -19,6 +19,20 @@
         <span class="leyenda-color color--vacia"></span>
         <span>No disponible</span>
       </div>
+    } @else if (leyenda === 'propuesta') {
+      <div class="leyenda-item">
+        <span class="leyenda-color color--externa"></span>
+        <mat-icon class="leyenda-icon">lock</mat-icon>
+        <span>Asignatura Externa (no se modifica)</span>
+      </div>
+      <div class="leyenda-item">
+        <span class="leyenda-color color--propuesta"></span>
+        <span>Curso propuesto</span>
+      </div>
+      <div class="leyenda-item">
+        <span class="leyenda-color color--protegido"></span>
+        <span>Horario Protegido</span>
+      </div>
     } @else {
       <div class="leyenda-item">
         <span class="leyenda-color color--externa"></span>
@@ -101,10 +115,13 @@
                 [class.celda-propia]="celda.tipo === 'CLASE_PROPIA'"
                 [class.celda-protegido]="celda.tipo === 'PROTEGIDO'"
                 [class.celda-disponible]="celda.tipo === 'DISPONIBLE'"
+                [class.celda-propuesta]="celda.tipo === 'PROPUESTA'"
+                [class.celda-de-propuesta]="celda.de_propuesta"
                 [class.celda-alerta-choque]="celda.advertencia_choque"
                 [class.celda-cruce]="celda.cruce"
                 [class.celda-seleccionada]="celda.seleccionada"
                 [matTooltip]="tooltipDe(celda)"
+                matTooltipClass="tooltip-multilinea"
                 cdkDropList
                 cdkDropListSortingDisabled
                 [cdkDropListData]="destino(d.dia, b.numero)"
@@ -128,6 +145,7 @@
                       {{ celda.detalle }}
                     </span>
                     <span class="celda-nivel-badge" *ngIf="celda.nivel">{{ celda.nivel }}</span>
+                    <span class="celda-propuesta-badge" *ngIf="celda.de_propuesta">Propuesta</span>
                   </div>
 
                   <div class="celda-nombre">{{ celda.etiqueta }}</div>
@@ -135,6 +153,15 @@
                   <div class="celda-footer" *ngIf="celda.sala">
                     <mat-icon class="celda-sala-icon">meeting_room</mat-icon>
                     <span class="celda-sala">{{ celda.sala }}</span>
+                  </div>
+
+                  <div class="celda-footer" *ngIf="celda.docente">
+                    <mat-icon class="celda-sala-icon">person</mat-icon>
+                    <span class="celda-sala">{{ celda.docente }}</span>
+                  </div>
+                  <div class="celda-sin-docente" *ngIf="celda.sin_docente">
+                    <mat-icon>person_off</mat-icon>
+                    <span>Sin docente</span>
                   </div>
 
                   <!-- Sub-banner si colisiona con bloque protegido -->

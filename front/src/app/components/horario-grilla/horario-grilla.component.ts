@@ -21,7 +21,8 @@ export type TipoCeldaGrilla =
   | 'CLASE_PROPIA'
   | 'CLASE_EXTERNA'
   | 'PROTEGIDO'
-  | 'DISPONIBLE';
+  | 'DISPONIBLE'
+  | 'PROPUESTA';
 
 export interface CeldaGrilla {
   dia: DiaSemana;
@@ -43,8 +44,15 @@ export interface CeldaGrilla {
   seleccionada?: boolean;
   // Texto de un cruce de sala o docente que la página quiere mostrar en la celda
   cruce?: string;
+  // Detalle del cruce para el tooltip: cada clase con su semestre, plan y sala
+  cruceDetalle?: string;
   // Carrera y nivel de la clase, para la vista por sala donde se mezclan niveles
   nivel?: string;
+  // Propuesta de horario: docente(s) del curso o aviso de curso sin docente
+  docente?: string;
+  sin_docente?: boolean;
+  // Clase de la propuesta guardada (aún no vigente): se marca con la etiqueta "Propuesta"
+  de_propuesta?: boolean;
 }
 
 // Celda soltada en otro día y bloque: bloque_inicio es el bloque donde se soltó
@@ -78,7 +86,8 @@ export class HorarioGrillaComponent implements OnInit {
   @Input() subtitulo = '';
   @Input() modo: 'lectura' | 'seleccion' = 'lectura';
   // 'disponibilidad' muestra la leyenda de DIS-F02 (Disponible / Protegido)
-  @Input() leyenda: 'horario' | 'disponibilidad' = 'horario';
+  // 'propuesta' muestra Externa / Curso propuesto / Protegido (página de propuesta)
+  @Input() leyenda: 'horario' | 'disponibilidad' | 'propuesta' = 'horario';
 
   // Activa el arrastre de las celdas con arrastrable = true
   @Input() arrastrable = false;
@@ -155,7 +164,7 @@ export class HorarioGrillaComponent implements OnInit {
     if (c.tipo === 'PROTEGIDO') {
       return 'Bloque protegido: ' + c.etiqueta + (c.detalle ? ' (' + c.detalle + ')' : '');
     }
-    if (c.cruce) return c.cruce;
+    if (c.cruce) return c.cruceDetalle ?? c.cruce;
     if (c.advertencia_choque) {
       return 'Superposición con bloque protegido: ' + c.bloque_protegido_nombre;
     }
