@@ -1,5 +1,6 @@
 /* Lo que no está en el estilo compartido de los mantenedores (horario-salas.component.scss) */
 .hero__chips { flex-wrap: wrap; }
+.hero .btn-importar { background-color: #fff; color: #0f172a; }
 
 .paneles {
   display: grid;

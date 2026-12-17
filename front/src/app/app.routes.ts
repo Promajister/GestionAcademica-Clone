@@ -300,6 +300,15 @@ export const routes: Routes = [
         .then(m => m.EgresadosAnalisisComponent),
   },
   {
+    path: 'horario/carga-docente/importar',
+    canActivate: [authGuard, roleGuard],
+    data: { allowedRoles: ['jefatura', 'secretaria'] },
+    loadComponent: () =>
+      import('./components/importar-carga-docente/importar-carga-docente.component').then(
+        (m) => m.ImportarCargaDocenteComponent,
+      ),
+  },
+  {
     path: 'horario/carga-docente',
     canActivate: [authGuard, roleGuard],
     data: { allowedRoles: ['jefatura', 'secretaria'] },
