@@ -140,6 +140,47 @@ export class AsignacionCargaComponent implements OnInit {
     }
   }
 
+  // HOR-94: horas semanales del curso según su tipo (cátedra, taller o laboratorio),
+  // con el mismo criterio que usa el generador del horario
+  horasDelCurso(curso: any): number {
+    const a = curso?.asignatura;
+    if (!a) return 0;
+    if (curso.tipo === 'TALLER') return a.tallerSemanal ?? 0;
+    if (curso.tipo === 'LABORATORIO') return a.labSemanal ?? 0;
+    return a.catedraSemanal ?? 0;
+  }
+
+  get totalHorasCurso(): number {
+    return this.horasDelCurso(this.cursoSeleccionado);
+  }
+
+  get tipoCursoTexto(): string {
+    const tipo = this.cursoSeleccionado?.tipo;
+    return tipo === 'TALLER' ? 'taller' : tipo === 'LABORATORIO' ? 'laboratorio' : 'cátedra';
+  }
+
+  // HOR-94 CA1: con un clic, el profesor queda con el total de horas del curso
+  asignarTotal(item: { cantidad_horas: number }) {
+    item.cantidad_horas = this.totalHorasCurso;
+  }
+
+  // HOR-94 CA2: carga total del profesor con las horas que se le están asignando en este curso.
+  // El total del servidor ya incluye lo guardado para este curso: se reemplaza por lo de la tabla.
+  cargaTotal(item: { profesor: ProfesorAsignable; cantidad_horas: number }): number | null {
+    const guardada = this.cargaGuardada(item);
+    if (guardada === null) return null;
+    const enEsteCurso =
+      this.cursoSeleccionado?.cargaDocentes?.find((c: any) => c.id_usuario === item.profesor.id_usuario)
+        ?.cantidad_horas ?? 0;
+    return guardada - enEsteCurso + (Number(item.cantidad_horas) || 0);
+  }
+
+  // Carga total guardada del profesor (todas sus asignaturas). null si no está en la lista de
+  // profesores activos (p. ej. un docente desactivado que conserva una carga antigua)
+  cargaGuardada(item: { profesor: ProfesorAsignable }): number | null {
+    return item.profesor.total_horas_asignadas ?? null;
+  }
+
   // Se activa cuando seleccionas a alguien de la lista desplegable de Material
   agregarProfesorSeleccionado(event: any) {
     const profeSeleccionado = event.option.value;
