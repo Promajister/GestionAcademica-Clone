@@ -70,6 +70,13 @@ export const routes: Routes = [
       import('./components/horario-salas/horario-salas.component').then(m => m.HorarioSalasComponent),
   },
   {
+    path: 'horario/asignaturas/importar',
+    canActivate: [authGuard, roleGuard],
+    data: { allowedRoles: ['jefatura', 'secretaria'] },
+    loadComponent: () =>
+      import('./components/importar-malla/importar-malla.component').then(m => m.ImportarMallaComponent),
+  },
+  {
     path: 'horario/asignaturas',
     canActivate: [authGuard, roleGuard],
     data: { allowedRoles: ['jefatura', 'secretaria'] },

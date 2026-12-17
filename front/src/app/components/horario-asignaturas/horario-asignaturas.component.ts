@@ -1,5 +1,6 @@
 import { Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { RouterLink } from '@angular/router';
 import {
   FormsModule,
   ReactiveFormsModule,
@@ -60,6 +61,7 @@ const rangoBloquesValido: ValidatorFn = (fila) => {
   styleUrls: ['./horario-asignaturas.component.scss'],
   imports: [
     CommonModule,
+    RouterLink,
     FormsModule,
     ReactiveFormsModule,
     MatCardModule,
