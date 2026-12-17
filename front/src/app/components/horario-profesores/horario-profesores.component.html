@@ -1,178 +1,238 @@
+<div class="container section salas-page">
+  <!-- HERO -->
+  <div class="hero">
+    <div class="hero__content">
+      <div class="hero__left">
+        <div class="hero__icon">
+          <mat-icon>groups</mat-icon>
+        </div>
 
-<div class="contenedor">
-  <div class="encabezado">
-    <div>
-      <h1>Gestión de docentes</h1>
-      <p>Administración de docentes y tipos de contrato</p>
-    </div>
+        <div class="hero__titles">
+          <h1>Docentes</h1>
+          <p>Registra a los docentes y su tipo de contrato. Solo los docentes por horas declaran disponibilidad.</p>
 
-    <button mat-flat-button color="primary" (click)="abrirCrear()">
-      <mat-icon>person_add</mat-icon>
-      Registrar docente
-    </button>
-  </div>
-
-  <mat-card>
-    <mat-card-content>
-      <mat-form-field appearance="outline" class="buscador">
-        <mat-label>Buscar docente</mat-label>
-        <input
-          matInput
-          placeholder="Nombre o correo"
-          [value]="filtro"
-          (input)="buscar($event)"
-        />
-        <mat-icon matSuffix>search</mat-icon>
-      </mat-form-field>
-
-      <div *ngIf="cargando" class="cargando">
-        <mat-spinner diameter="40"></mat-spinner>
+          <div class="hero__chips">
+            <span class="chip">
+              <mat-icon>badge</mat-icon>
+              <span>Total: {{ profesores.length }} docentes</span>
+            </span>
+            <span class="chip chip--soft">{{ totalDe('PLANTA') }} de planta</span>
+            <span class="chip chip--soft">{{ totalDe('HORAS') }} por horas</span>
+          </div>
+        </div>
       </div>
 
-      <div class="tabla-contenedor" *ngIf="!cargando">
-        <table>
+      <div class="hero__actions">
+        <button mat-flat-button color="primary" class="btn-cta" (click)="abrirCrear()">
+          <mat-icon>add</mat-icon>
+          Nuevo Docente
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- FILTROS -->
+  <mat-card class="elev toolbar-card">
+    <mat-card-content class="toolbar">
+      <div class="toolbar__left">
+        <mat-icon class="toolbar__icon">search</mat-icon>
+
+        <mat-form-field appearance="outline" class="toolbar__search">
+          <mat-label>Buscar docente</mat-label>
+          <input matInput placeholder="Nombre o correo..." [value]="filtro" (input)="buscar($event)" />
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="toolbar__contrato">
+          <mat-label>Contrato</mat-label>
+          <mat-select [value]="filtroContrato" (selectionChange)="filtroContrato = $event.value">
+            <mat-option value="TODOS">Todos</mat-option>
+            <mat-option value="PLANTA">Planta</mat-option>
+            <mat-option value="HORAS">Por horas</mat-option>
+          </mat-select>
+        </mat-form-field>
+      </div>
+
+      <div class="toolbar__right muted">
+        <span>{{ profesoresFiltrados.length }} en pantalla</span>
+      </div>
+    </mat-card-content>
+  </mat-card>
+
+  <!-- LISTADO -->
+  @if (cargando) {
+    <div class="loading-wrap">
+      <mat-spinner diameter="46"></mat-spinner>
+      <p>Cargando docentes...</p>
+    </div>
+  } @else if (profesoresFiltrados.length === 0) {
+    <mat-card class="elev empty-card">
+      <mat-card-content class="empty-content">
+        <mat-icon>person_search</mat-icon>
+        <h3>No se encontraron docentes</h3>
+        <p>No hay registros que coincidan con los filtros aplicados.</p>
+      </mat-card-content>
+    </mat-card>
+  } @else {
+    <mat-card class="elev table-card">
+      <div class="table-responsive">
+        <table class="data-table">
           <thead>
             <tr>
               <th>Docente</th>
-              <th>Correo</th>
               <th>Contrato</th>
               <th>Estado</th>
-              <th>Carga</th>
+              <th>Carga docente</th>
               <th>Disponibilidad</th>
-              <th>Acciones</th>
+              <th class="th-actions">Acciones</th>
             </tr>
           </thead>
-
           <tbody>
-            <tr *ngFor="let profesor of profesoresFiltrados">
-              <td>{{ profesor.usuario.nombre }}</td>
-              <td>{{ profesor.usuario.email }}</td>
-
-              <td>
-                <span class="etiqueta">
-                  {{ profesor.contrato === 'HORAS'
-                      ? 'Por horas'
-                      : 'Planta' }}
-                </span>
-              </td>
-
-              <td>
-                {{ profesor.usuario.activo
-                    ? 'Activo'
-                    : 'Inactivo' }}
-              </td>
-
-              <td>
-                {{ profesor._count?.cargaDocentes ?? 0 }}
-              </td>
-
-              <td>
-                <span [class.habilitado]="puedeDeclararDisponibilidad(profesor)">
-                  {{ puedeDeclararDisponibilidad(profesor)
-                      ? 'Habilitado'
-                      : 'No habilitado' }}
-                </span>
-              </td>
-
-              <td>
-                <button
-                  mat-icon-button
-                  color="primary"
-                  (click)="abrirEditar(profesor)"
-                  aria-label="Editar docente">
-                  <mat-icon>edit</mat-icon>
-                </button>
-
-                <button
-                  mat-icon-button
-                  color="warn"
-                  [disabled]="!puedeEliminar(profesor)"
-                  (click)="eliminar(profesor)"
-                  aria-label="Eliminar docente">
-                  <mat-icon>delete</mat-icon>
-                </button>
-              </td>
-            </tr>
-
-            <tr *ngIf="profesoresFiltrados.length === 0">
-              <td colspan="7" class="sin-datos">
-                No se encontraron docentes registrados.
-              </td>
-            </tr>
+            @for (p of profesoresFiltrados; track p.id_usuario) {
+              <tr [class.row-inactive]="!p.usuario.activo">
+                <td class="td-nombre">
+                  <strong>{{ p.usuario.nombre }}</strong>
+                  <span class="correo">{{ p.usuario.email }}</span>
+                </td>
+                <td>
+                  <span class="type-pill" [class.type-reunion]="p.contrato === 'HORAS'">
+                    <mat-icon class="type-icon">{{ p.contrato === 'HORAS' ? 'schedule' : 'apartment' }}</mat-icon>
+                    {{ p.contrato === 'HORAS' ? 'Por horas' : 'Planta' }}
+                  </span>
+                </td>
+                <td>
+                  <span
+                    class="status-pill"
+                    [class.status-pill--active]="p.usuario.activo"
+                    [class.status-pill--inactive]="!p.usuario.activo">
+                    {{ p.usuario.activo ? 'Activo' : 'Inactivo' }}
+                  </span>
+                </td>
+                <td>
+                  @if (cursosDe(p); as n) {
+                    <span class="usage-badge usage-badge--yes">
+                      <mat-icon>menu_book</mat-icon>
+                      {{ n }} {{ n === 1 ? 'curso' : 'cursos' }}
+                    </span>
+                  } @else {
+                    <span class="usage-badge usage-badge--no">Sin carga</span>
+                  }
+                </td>
+                <td>
+                  <span class="cap-text">
+                    <mat-icon class="cap-icon" [class.cap-icon--si]="puedeDeclararDisponibilidad(p)">
+                      {{ puedeDeclararDisponibilidad(p) ? 'event_available' : 'event_busy' }}
+                    </mat-icon>
+                    {{ puedeDeclararDisponibilidad(p) ? 'Puede declararla' : 'No corresponde' }}
+                  </span>
+                </td>
+                <td class="td-actions">
+                  <button
+                    mat-icon-button
+                    color="primary"
+                    matTooltip="Editar contrato"
+                    aria-label="Editar docente"
+                    (click)="abrirEditar(p)">
+                    <mat-icon>edit</mat-icon>
+                  </button>
+                  <!-- El tooltip va fuera del botón: deshabilitado no recibe el mouse -->
+                  <span [matTooltip]="puedeEliminar(p) ? 'Eliminar docente' : 'Tiene carga docente: no se puede eliminar'">
+                    <button
+                      mat-icon-button
+                      color="warn"
+                      aria-label="Eliminar docente"
+                      [disabled]="!puedeEliminar(p)"
+                      (click)="profesorPorEliminar = p">
+                      <mat-icon>delete</mat-icon>
+                    </button>
+                  </span>
+                </td>
+              </tr>
+            }
           </tbody>
         </table>
       </div>
-    </mat-card-content>
-  </mat-card>
+    </mat-card>
+  }
 
-  <mat-card *ngIf="mostrarFormulario" class="formulario">
-    <mat-card-header>
-      <mat-card-title>
-        {{ profesorEditando ? 'Editar docente' : 'Registrar docente' }}
-      </mat-card-title>
-    </mat-card-header>
-
-    <mat-card-content>
-      <form [formGroup]="form" (ngSubmit)="guardar()">
-        
-    <mat-form-field appearance="outline" class="campo">
-    <mat-label>Seleccionar docente</mat-label>
-
-    <mat-select
-        formControlName="id_usuario"
-        [disabled]="!!profesorEditando">
-
-        <mat-option
-        *ngFor="let usuario of usuariosDisponibles"
-        [value]="usuario.id">
-
-        {{ usuario.nombre }} ({{ usuario.email }})
-
-        </mat-option>
-
-        <mat-option
-        *ngIf="profesorEditando"
-        [value]="profesorEditando.id_usuario">
-
-        {{ profesorEditando.usuario.nombre }}
-        ({{ profesorEditando.usuario.email }})
-
-        </mat-option>
-
-    </mat-select>
-
-    <mat-hint>
-        Selecciona un usuario que aún no esté registrado como docente.
-    </mat-hint>
-    </mat-form-field>
-
-
-        <mat-form-field appearance="outline" class="campo">
-          <mat-label>Tipo de contrato</mat-label>
-          <mat-select formControlName="contrato">
-            <mat-option value="HORAS">Por horas</mat-option>
-            <mat-option value="PLANTA">Planta</mat-option>
-          </mat-select>
-        </mat-form-field>
-
-        <div class="acciones">
-          <button
-            mat-button
-            type="button"
-            (click)="cerrarFormulario()">
-            Cancelar
-          </button>
-
-          <button
-            mat-flat-button
-            color="primary"
-            type="submit"
-            [disabled]="guardando">
-            {{ guardando ? 'Guardando...' : 'Guardar' }}
+  <!-- MODAL REGISTRAR / EDITAR -->
+  @if (mostrarFormulario) {
+    <div class="modal-overlay" (click)="cerrarFormulario()">
+      <div class="modal-card" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+        <div class="modal-header">
+          <div class="modal-icon">
+            <mat-icon>{{ profesorEditando ? 'edit' : 'person_add' }}</mat-icon>
+          </div>
+          <div class="modal-titles">
+            <h2>{{ profesorEditando ? 'Editar Docente' : 'Nuevo Docente' }}</h2>
+            <p>{{ profesorEditando ? profesorEditando.usuario.nombre : 'Elige un usuario que aún no esté registrado como docente' }}</p>
+          </div>
+          <button mat-icon-button type="button" class="close-btn" aria-label="Cerrar" (click)="cerrarFormulario()">
+            <mat-icon>close</mat-icon>
           </button>
         </div>
-      </form>
-    </mat-card-content>
-  </mat-card>
-</div>
 
+        <form [formGroup]="form" (ngSubmit)="guardar()" class="modal-body">
+          @if (errorFormulario) {
+            <div class="error-banner" role="alert">
+              <mat-icon>error_outline</mat-icon>
+              <span>{{ errorFormulario }}</span>
+            </div>
+          }
+
+          @if (!profesorEditando) {
+            <mat-form-field appearance="outline" class="campo">
+              <mat-label>Usuario</mat-label>
+              <mat-select formControlName="id_usuario">
+                @for (u of usuariosDisponibles; track u.id) {
+                  <mat-option [value]="u.id">{{ u.nombre }} ({{ u.email }})</mat-option>
+                } @empty {
+                  <mat-option disabled>No hay usuarios disponibles</mat-option>
+                }
+              </mat-select>
+              <mat-hint>Si no aparece, créalo primero en Usuarios.</mat-hint>
+              @if (form.controls.id_usuario.touched && form.controls.id_usuario.invalid) {
+                <mat-error>Elige un usuario</mat-error>
+              }
+            </mat-form-field>
+          }
+
+          <mat-form-field appearance="outline" class="campo">
+            <mat-label>Tipo de contrato</mat-label>
+            <mat-select formControlName="contrato">
+              <mat-option value="HORAS">Por horas</mat-option>
+              <mat-option value="PLANTA">Planta</mat-option>
+            </mat-select>
+            <mat-hint>Los docentes por horas declaran su disponibilidad.</mat-hint>
+          </mat-form-field>
+
+          <div class="modal-actions">
+            <button mat-stroked-button type="button" [disabled]="guardando" (click)="cerrarFormulario()">Cancelar</button>
+            <button mat-flat-button color="primary" type="submit" [disabled]="guardando">
+              {{ guardando ? 'Guardando...' : profesorEditando ? 'Guardar cambios' : 'Registrar docente' }}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  }
+
+  <!-- MODAL CONFIRMAR ELIMINACIÓN -->
+  @if (profesorPorEliminar; as p) {
+    <div class="modal-overlay" (click)="profesorPorEliminar = null">
+      <div class="modal-card modal-confirm" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+        <div class="confirm-icon">
+          <mat-icon>warning</mat-icon>
+        </div>
+        <div class="confirm-body">
+          <h2>¿Eliminar docente?</h2>
+          <p><strong>{{ p.usuario.nombre }}</strong> dejará de estar registrado como docente.</p>
+          <p class="muted">Su cuenta de usuario no se elimina.</p>
+        </div>
+        <div class="modal-actions">
+          <button mat-stroked-button type="button" [disabled]="guardando" (click)="profesorPorEliminar = null">Cancelar</button>
+          <button mat-flat-button color="warn" type="button" [disabled]="guardando" (click)="confirmarEliminar()">Eliminar</button>
+        </div>
+      </div>
+    </div>
+  }
+</div>

@@ -15,6 +15,7 @@ import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+import { MatTooltipModule } from '@angular/material/tooltip';
 
 import {
   ProfesoresApiService,
@@ -37,9 +38,14 @@ import {
     MatSelectModule,
     MatSnackBarModule,
     MatProgressSpinnerModule,
+    MatTooltipModule,
   ],
   templateUrl: './horario-profesores.component.html',
-  styleUrls: ['./horario-profesores.component.scss'],
+  // Mismo diseño que los demás mantenedores de Horario
+  styleUrls: [
+    '../horario-salas/horario-salas.component.scss',
+    './horario-profesores.component.scss',
+  ],
 })
 export class HorarioProfesoresComponent implements OnInit {
   private api = inject(ProfesoresApiService);
@@ -52,8 +58,11 @@ export class HorarioProfesoresComponent implements OnInit {
   cargando = false;
   guardando = false;
   filtro = '';
+  filtroContrato: TipoContrato | 'TODOS' = 'TODOS';
   mostrarFormulario = false;
+  errorFormulario: string | null = null;
   profesorEditando: ProfesorDTO | null = null;
+  profesorPorEliminar: ProfesorDTO | null = null;
 
   form = this.fb.group({
     id_usuario: [null as number | null, [
@@ -102,10 +111,20 @@ export class HorarioProfesoresComponent implements OnInit {
 
     return this.profesores.filter((profesor) => {
       return (
-        profesor.usuario.nombre.toLowerCase().includes(texto) ||
-        profesor.usuario.email.toLowerCase().includes(texto)
+        (this.filtroContrato === 'TODOS' ||
+          profesor.contrato === this.filtroContrato) &&
+        (profesor.usuario.nombre.toLowerCase().includes(texto) ||
+          profesor.usuario.email.toLowerCase().includes(texto))
       );
     });
+  }
+
+  totalDe(contrato: TipoContrato): number {
+    return this.profesores.filter((p) => p.contrato === contrato).length;
+  }
+
+  cursosDe(profesor: ProfesorDTO): number {
+    return profesor._count?.cargaDocentes ?? 0;
   }
 
   buscar(event: Event): void {
@@ -114,8 +133,9 @@ export class HorarioProfesoresComponent implements OnInit {
 
   abrirCrear(): void {
     this.profesorEditando = null;
+    this.errorFormulario = null;
     this.form.controls.id_usuario.enable();
-      
+
     this.form.reset({
       id_usuario: null,
       contrato: 'HORAS',
@@ -126,6 +146,7 @@ export class HorarioProfesoresComponent implements OnInit {
 
   abrirEditar(profesor: ProfesorDTO): void {
     this.profesorEditando = profesor;
+    this.errorFormulario = null;
     this.form.controls.id_usuario.disable();
 
     this.form.patchValue({
@@ -137,6 +158,7 @@ export class HorarioProfesoresComponent implements OnInit {
   }
 
   cerrarFormulario(): void {
+    if (this.guardando) return;
     this.mostrarFormulario = false;
     this.profesorEditando = null;
   }
@@ -151,6 +173,7 @@ export class HorarioProfesoresComponent implements OnInit {
     const contrato = valor.contrato as TipoContrato;
 
     this.guardando = true;
+    this.errorFormulario = null;
 
     if (this.profesorEditando) {
       this.api.actualizar(
@@ -168,7 +191,7 @@ export class HorarioProfesoresComponent implements OnInit {
         },
         error: (error) => {
           this.guardando = false;
-          this.mostrarError(error, 'No se pudo actualizar');
+          this.errorFormulario = this.textoError(error, 'No se pudo actualizar');
         },
       });
 
@@ -186,49 +209,53 @@ export class HorarioProfesoresComponent implements OnInit {
         });
         this.cerrarFormulario();
         this.cargarProfesores();
+        this.cargarUsuariosDisponibles();
       },
       error: (error) => {
         this.guardando = false;
-        this.mostrarError(error, 'No se pudo registrar');
+        this.errorFormulario = this.textoError(error, 'No se pudo registrar');
       },
     });
   }
 
-  eliminar(profesor: ProfesorDTO): void {
-    const nombre = profesor.usuario.nombre;
+  confirmarEliminar(): void {
+    const profesor = this.profesorPorEliminar;
+    if (!profesor || this.guardando) return;
 
-    if (!confirm(`¿Eliminar al docente ${nombre}?`)) {
-      return;
-    }
-
+    this.guardando = true;
     this.api.eliminar(profesor.id_usuario).subscribe({
       next: () => {
+        this.guardando = false;
+        this.profesorPorEliminar = null;
         this.snack.open('Docente eliminado', 'Cerrar', {
           duration: 3000,
         });
         this.cargarProfesores();
+        this.cargarUsuariosDisponibles();
       },
       error: (error) => {
+        this.guardando = false;
+        this.profesorPorEliminar = null;
         this.mostrarError(error, 'No se pudo eliminar');
       },
     });
   }
 
   puedeEliminar(profesor: ProfesorDTO): boolean {
-    return (profesor._count?.cargaDocentes ?? 0) === 0;
+    return this.cursosDe(profesor) === 0;
   }
 
   puedeDeclararDisponibilidad(profesor: ProfesorDTO): boolean {
     return profesor.contrato === 'HORAS' && profesor.usuario.activo;
   }
 
-  private mostrarError(error: any, mensaje: string): void {
+  private textoError(error: any, mensaje: string): string {
     const detalle = error.error?.message;
-    const texto = Array.isArray(detalle)
-      ? detalle.join(', ')
-      : detalle || mensaje;
+    return Array.isArray(detalle) ? detalle.join(', ') : detalle || mensaje;
+  }
 
-    this.snack.open(texto, 'Cerrar', {
+  private mostrarError(error: any, mensaje: string): void {
+    this.snack.open(this.textoError(error, mensaje), 'Cerrar', {
       duration: 5000,
     });
   }

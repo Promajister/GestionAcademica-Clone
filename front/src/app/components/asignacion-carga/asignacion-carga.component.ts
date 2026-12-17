@@ -8,6 +8,17 @@ import { Observable } from 'rxjs';
 import { map, startWith } from 'rxjs/operators';
 import { CargaDocenteService, ProfesorAsignable, AsignarCargaPayload } from '../../services/carga-docente.service';
 import { MatIconModule } from '@angular/material/icon';
+import { MatButtonModule } from '@angular/material/button';
+import { MatCardModule } from '@angular/material/card';
+import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+import { MatSelectModule } from '@angular/material/select';
+import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
+import { MatTooltipModule } from '@angular/material/tooltip';
+
+interface ProfesorAsignado {
+  profesor: ProfesorAsignable;
+  cantidad_horas: number;
+}
 
 @Component({
   selector: 'app-asignacion-carga',
@@ -19,10 +30,17 @@ import { MatIconModule } from '@angular/material/icon';
     MatAutocompleteModule,
     MatInputModule,
     MatFormFieldModule,
-    MatIconModule
+    MatIconModule,
+    MatButtonModule,
+    MatCardModule,
+    MatProgressSpinnerModule,
+    MatSelectModule,
+    MatSnackBarModule,
+    MatTooltipModule,
   ],
   templateUrl: './asignacion-carga.component.html',
-  styleUrl: './asignacion-carga.component.css'
+  // Mismo diseño que los demás mantenedores de Horario
+  styleUrls: ['../horario-salas/horario-salas.component.scss', './asignacion-carga.component.css'],
 })
 export class AsignacionCargaComponent implements OnInit {
   cursos: any[] = [];
@@ -42,9 +60,13 @@ export class AsignacionCargaComponent implements OnInit {
   filtroPlan: number | 'TODOS' = 'TODOS';
 
   cursoSeleccionado: any = null;
-  profesoresAsignados: { profesor: ProfesorAsignable; cantidad_horas: number }[] = [];
+  profesoresAsignados: ProfesorAsignado[] = [];
 
-  constructor(private cargaDocenteService: CargaDocenteService) {}
+  cargando = false;
+  guardando = false;
+  porQuitar: ProfesorAsignado | null = null; // profesor guardado que se pidió quitar
+
+  constructor(private cargaDocenteService: CargaDocenteService, private snack: MatSnackBar) {}
 
   ngOnInit() {
     this.cargarDatos();
@@ -72,11 +94,30 @@ export class AsignacionCargaComponent implements OnInit {
 
   cargarDatos() {
     // Todos los niveles: los filtros se aplican en pantalla
-    this.cargaDocenteService.obtenerCursos(null, this.yearActual).subscribe(res => {
-      this.cursos = res;
+    this.cargando = !this.cursos.length;
+    this.cargaDocenteService.obtenerCursos(null, this.yearActual).subscribe({
+      next: res => {
+        this.cursos = res;
+        this.cargando = false;
+        // El curso abierto se actualiza con lo que quedó guardado
+        if (this.cursoSeleccionado) {
+          this.cursoSeleccionado = res.find(c => c.id_curso === this.cursoSeleccionado.id_curso) ?? null;
+        }
+      },
+      error: err => {
+        this.cargando = false;
+        this.avisar(this.mensajeError(err, 'No se pudieron cargar los cursos.'));
+      }
     });
-    this.cargaDocenteService.obtenerProfesores().subscribe(res => {
-      this.profesores = res;
+    this.cargaDocenteService.obtenerProfesores().subscribe({
+      next: res => {
+        this.profesores = res;
+        this.profesorControl.updateValueAndValidity(); // refresca la lista para agregar
+        for (const pa of this.profesoresAsignados) {
+          pa.profesor = res.find(p => p.id_usuario === pa.profesor.id_usuario) ?? pa.profesor;
+        }
+      },
+      error: err => this.avisar(this.mensajeError(err, 'No se pudieron cargar los profesores.'))
     });
   }
 
@@ -128,6 +169,11 @@ export class AsignacionCargaComponent implements OnInit {
       .sort((a, b) => this.nivelDe(a) - this.nivelDe(b) || a.codigo_asignatura.localeCompare(b.codigo_asignatura) || a.grupo.localeCompare(b.grupo));
   }
 
+  // Cursos en pantalla que aún no tienen profesor
+  get pendientes(): number {
+    return this.cursosFiltrados.filter(c => c.es_pendiente).length;
+  }
+
   seleccionarCurso(curso: any) {
     this.cursoSeleccionado = curso;
     if (curso.cargaDocentes && curso.cargaDocentes.length > 0) {
@@ -155,7 +201,11 @@ export class AsignacionCargaComponent implements OnInit {
   }
 
   get tipoCursoTexto(): string {
-    const tipo = this.cursoSeleccionado?.tipo;
+    return this.tipoDe(this.cursoSeleccionado);
+  }
+
+  tipoDe(curso: any): string {
+    const tipo = curso?.tipo;
     return tipo === 'TALLER' ? 'taller' : tipo === 'LABORATORIO' ? 'laboratorio' : 'cátedra';
   }
 
@@ -168,6 +218,14 @@ export class AsignacionCargaComponent implements OnInit {
   // no hay límite, porque en ese caso se ingresan a mano
   get excedeLimiteHoras(): boolean {
     return this.totalHorasCurso > 0 && this.totalHorasAsignadasCurso > this.totalHorasCurso;
+  }
+
+  get faltanHoras(): boolean {
+    return this.profesoresAsignados.some(pa => !(Number(pa.cantidad_horas) >= 1));
+  }
+
+  get puedeGuardar(): boolean {
+    return this.profesoresAsignados.length > 0 && !this.faltanHoras && !this.excedeLimiteHoras && !this.guardando;
   }
 
   // HOR-94 CA1: con un clic, el profesor queda con el total de horas del curso
@@ -204,26 +262,41 @@ export class AsignacionCargaComponent implements OnInit {
     this.profesorControl.setValue('');
   }
 
-  // Método modificado para eliminar tanto visualmente como en la base de datos
-  removerProfesor(index: number, id_usuario: number) {
-    if (!this.cursoSeleccionado) return;
+  // Un profesor recién agregado solo está en la tabla: se quita sin más. Uno ya guardado se
+  // elimina de la base de datos, así que se confirma
+  pedirQuitar(item: ProfesorAsignado) {
+    const guardado = this.cursoSeleccionado?.cargaDocentes?.some((c: any) => c.id_usuario === item.profesor.id_usuario);
+    if (guardado) this.porQuitar = item;
+    else this.sacarDeLaTabla(item);
+  }
 
-    if(confirm('¿Estás seguro de que quieres quitar a este profesor del curso?')) {
-      this.cargaDocenteService.eliminarCarga(this.cursoSeleccionado.id_curso, id_usuario).subscribe({
-        next: () => {
-          this.profesoresAsignados.splice(index, 1);
-          this.cargarDatos(); // Recargamos para actualizar los totales
-        },
-        error: (err) => {
-          console.error(err);
-          alert(this.mensajeError(err, 'Hubo un error al eliminar la asignación en la base de datos.'));
-        }
-      });
-    }
+  confirmarQuitar() {
+    const item = this.porQuitar;
+    if (!item || !this.cursoSeleccionado || this.guardando) return;
+
+    this.guardando = true;
+    this.cargaDocenteService.eliminarCarga(this.cursoSeleccionado.id_curso, item.profesor.id_usuario).subscribe({
+      next: () => {
+        this.guardando = false;
+        this.porQuitar = null;
+        this.sacarDeLaTabla(item);
+        this.avisar(`${item.profesor.nombre} ya no está en el curso.`);
+        this.cargarDatos(); // Recargamos para actualizar los totales
+      },
+      error: (err) => {
+        this.guardando = false;
+        this.porQuitar = null;
+        this.avisar(this.mensajeError(err, 'No se pudo quitar al profesor.'));
+      }
+    });
+  }
+
+  private sacarDeLaTabla(item: ProfesorAsignado) {
+    this.profesoresAsignados = this.profesoresAsignados.filter(pa => pa.profesor.id_usuario !== item.profesor.id_usuario);
   }
 
   guardarAsignacion() {
-    if (!this.cursoSeleccionado) return;
+    if (!this.cursoSeleccionado || !this.puedeGuardar) return;
 
     const payload: AsignarCargaPayload = {
       id_curso: this.cursoSeleccionado.id_curso,
@@ -233,23 +306,29 @@ export class AsignacionCargaComponent implements OnInit {
       }))
     };
 
+    this.guardando = true;
     this.cargaDocenteService.asignarCarga(payload).subscribe({
       next: () => {
-        alert('Carga docente guardada con éxito.');
-        this.cargarDatos();
+        this.guardando = false;
+        this.avisar('Carga docente guardada.');
         this.cursoSeleccionado = null;
+        this.cargarDatos();
       },
       error: (err) => {
-        console.error(err);
-        alert(this.mensajeError(err, 'Hubo un error al guardar la asignación.'));
+        this.guardando = false;
+        this.avisar(this.mensajeError(err, 'No se pudo guardar la asignación.'));
       }
     });
+  }
+
+  private avisar(mensaje: string) {
+    this.snack.open(mensaje, 'Cerrar', { duration: 5000 });
   }
 
   // Muestra el mensaje de validación del backend (400/404) si viene
   private mensajeError(err: any, porDefecto: string): string {
     const msg = err?.error?.message;
-    if (Array.isArray(msg)) return msg.join('\n');
+    if (Array.isArray(msg)) return msg.join('. ');
     return typeof msg === 'string' ? msg : porDefecto;
   }
 }
