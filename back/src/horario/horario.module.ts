@@ -10,6 +10,8 @@ import { BloquesProtegidosModule } from './bloques-protegidos/bloques-protegidos
 import { ProfesoresModule } from './profesores/profesores.module';
 import { DisponibilidadModule } from './disponibilidad/disponibilidad.module';
 import { PropuestasModule } from './propuestas/propuestas.module';
+import { EmisionModule } from './emision/emision.module';
+
 
 // Agrupa los submódulos de Horario para registrarlos una sola vez en AppModule
 @Module({
@@ -25,6 +27,7 @@ import { PropuestasModule } from './propuestas/propuestas.module';
     ProfesoresModule,
     DisponibilidadModule,
     PropuestasModule,
+    EmisionModule,
   ],
 })
 export class HorarioModule {}
