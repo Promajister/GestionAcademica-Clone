@@ -163,7 +163,8 @@
               <div class="tabla-wrap">
                 <p>
                   Para importar las filas que faltan, registra primero <b>{{ r.asignaturas_faltantes.length }}</b>
-                  asignatura(s) en <a routerLink="/horario/asignaturas">Asignaturas</a> y vuelve a revisar la planilla:
+                  asignatura(s) en <a routerLink="/horario/asignaturas">Asignaturas</a>, a mano o
+                  <a routerLink="/horario/asignaturas/importar">desde Excel</a>, y vuelve a revisar la planilla:
                 </p>
                 <ul class="faltantes">
                   @for (a of r.asignaturas_faltantes; track a.codigo) {

@@ -1,0 +1,214 @@
+<div class="container section">
+  <div class="header">
+    <div>
+      <p class="eyebrow">Horario · Asignaturas</p>
+      <h1>Importar asignaturas desde Excel</h1>
+      <p class="muted">Registra las asignaturas de una malla desde la planilla «Plan de Estudio» de la universidad.</p>
+    </div>
+    <div class="spacer"></div>
+    <a mat-stroked-button routerLink="/horario/asignaturas">
+      <mat-icon>arrow_back</mat-icon>
+      Volver a Asignaturas
+    </a>
+  </div>
+
+  <div class="layout">
+    <mat-card class="elev upload-card">
+      <mat-card-content>
+        <div class="upload-box" [class.upload-box--active]="archivo">
+          <div class="upload-icon">
+            <mat-icon>{{ archivo ? 'check_circle' : 'upload_file' }}</mat-icon>
+          </div>
+          <div class="upload-copy">
+            <h3>{{ archivo ? 'Planilla lista para revisar' : 'Selecciona la planilla .xlsx' }}</h3>
+            <p class="muted">El plan y los semestres se leen de la planilla. Elige a qué carrera corresponde.</p>
+
+            <div class="parametros">
+              <mat-form-field appearance="outline">
+                <mat-label>Carrera</mat-label>
+                <mat-select [(ngModel)]="carrera" (selectionChange)="alCambiarCarrera()" [disabled]="importando">
+                  @for (c of carreras; track c.codigo) {
+                    <mat-option [value]="c.codigo">{{ c.codigo }} — {{ c.nombre }}</mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
+            </div>
+
+            <div class="actions">
+              <label class="btn-file" [class.btn-file--secondary]="!!archivo">
+                <input type="file" accept=".xlsx" (change)="onArchivo($event)" hidden />
+                <mat-icon>attach_file</mat-icon>
+                {{ archivo ? 'Reemplazar archivo' : 'Elegir archivo' }}
+              </label>
+              <button
+                mat-flat-button
+                color="primary"
+                type="button"
+                (click)="enviar(true)"
+                [disabled]="importando || !archivo || !carrera">
+                <mat-icon>fact_check</mat-icon>
+                Revisar planilla
+              </button>
+              @if (archivo) {
+                <button mat-button type="button" (click)="quitarArchivo()" [disabled]="importando">Quitar</button>
+              }
+            </div>
+            @if (archivo) {
+              <div class="file-chip">
+                <mat-icon>description</mat-icon>
+                <span>{{ archivo.name }}</span>
+                <small>{{ archivo.size / 1024 | number: '1.0-0' }} KB</small>
+              </div>
+            }
+          </div>
+        </div>
+
+        @if (importando) {
+          <mat-progress-bar mode="indeterminate" color="primary" class="progress"></mat-progress-bar>
+        }
+        @if (error) {
+          <div class="alert error" role="alert">
+            <mat-icon>error</mat-icon>
+            <span>{{ error }}</span>
+          </div>
+        }
+      </mat-card-content>
+    </mat-card>
+
+    <!-- Plantilla -->
+    @if (!resultado) {
+      <mat-card class="elev upload-card">
+        <mat-card-content>
+          <h3 class="titulo-resultado">¿Faltan algunas asignaturas?</h3>
+          <p class="muted">
+            Descarga la malla de un plan, agrega las filas bajo su semestre y súbela aquí. Las que ya están
+            registradas no se modifican.
+          </p>
+          <div class="parametros">
+            <mat-form-field appearance="outline">
+              <mat-label>Plan</mat-label>
+              <mat-select [(ngModel)]="planPlantilla">
+                @for (p of planes; track p.id_plan) {
+                  <mat-option [value]="p.id_plan">{{ p.nombre }}</mat-option>
+                }
+                <mat-option [value]="null">Plantilla vacía (plan nuevo)</mat-option>
+              </mat-select>
+            </mat-form-field>
+          </div>
+          <button mat-stroked-button type="button" (click)="descargarPlantilla()" [disabled]="descargando">
+            <mat-icon>download</mat-icon>
+            Descargar Excel
+          </button>
+        </mat-card-content>
+      </mat-card>
+    }
+
+    <!-- Resultado -->
+    @if (resultado; as r) {
+      <mat-card class="elev upload-card">
+        <mat-card-content>
+          <h3 class="titulo-resultado">
+            {{ r.simulacion ? 'Revisión' : 'Importado' }} · {{ r.carrera.codigo }} · Plan {{ r.plan.year }} v{{ r.plan.version }}
+            {{ r.plan.nuevo ? '(plan nuevo)' : '' }}
+          </h3>
+
+          @if (r.carrera_dudosa) {
+            <div class="alert warn" role="alert">
+              <mat-icon>help</mat-icon>
+              <span><b>Revisa la carrera:</b> la planilla es de «{{ r.carrera_planilla }}» y elegiste «{{ r.carrera.nombre }}».</span>
+            </div>
+          }
+
+          @if (!r.simulacion) {
+            <div class="alert ok" role="status">
+              <mat-icon>check_circle</mat-icon>
+              <span>Se agregaron <b>{{ porAgregar }}</b> asignaturas al plan. Ya están en Asignaturas.</span>
+            </div>
+          } @else if (porAgregar) {
+            <div class="alert info confirmar">
+              <mat-icon>info</mat-icon>
+              <span>
+                Todavía <b>no se ha guardado nada</b>.
+                {{ r.plan.nuevo ? 'Este plan no existe: se creará al importar.' : 'Revisa el detalle y confirma.' }}
+              </span>
+              <button mat-flat-button color="primary" type="button" (click)="enviar(false)" [disabled]="importando">
+                <mat-icon>cloud_upload</mat-icon>
+                Importar {{ porAgregar }} {{ porAgregar === 1 ? 'asignatura' : 'asignaturas' }}
+              </button>
+            </div>
+          } @else {
+            <div class="alert ok" role="status">
+              <mat-icon>check_circle</mat-icon>
+              <span>No hay asignaturas nuevas que importar.</span>
+            </div>
+          }
+
+          <div class="summary-row">
+            <div class="stat"><span class="label">Nuevas</span><strong>{{ r.nuevas.length }}</strong></div>
+            <div class="stat"><span class="label">De otro plan o semestre</span><strong>{{ r.agregadas.length }}</strong></div>
+            <div class="stat"><span class="label">Ya registradas</span><strong>{{ r.ya_registradas }}</strong></div>
+            <div class="stat" [class.stat--alerta]="r.diferentes.length"><span class="label">Con diferencias</span><strong>{{ r.diferentes.length }}</strong></div>
+            <div class="stat" [class.stat--alerta]="r.omitidas.length"><span class="label">Filas omitidas</span><strong>{{ r.omitidas.length }}</strong></div>
+          </div>
+
+          @if (porAgregar) {
+            <div class="alert info">
+              <mat-icon>menu_book</mat-icon>
+              <div class="tabla-wrap">
+                <p>{{ r.simulacion ? 'Se agregarán' : 'Se agregaron' }} al plan:</p>
+                <table class="tabla">
+                  <thead><tr><th>Fila</th><th>Asignatura</th><th>Semestre</th><th>HC / HT / HL</th><th>Origen</th></tr></thead>
+                  <tbody>
+                    @for (a of filasAgregadas; track a.fila) {
+                      <tr>
+                        <td class="num">{{ a.fila }}</td>
+                        <td><b>{{ a.codigo }}</b> {{ a.nombre }}{{ a.nueva ? '' : ' (ya existía)' }}</td>
+                        <td>{{ a.semestre }}</td>
+                        <td>{{ a.horas }}</td>
+                        <td>{{ a.propia ? 'Propia' : 'Externa' }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          }
+
+          @if (r.diferentes.length) {
+            <div class="alert warn">
+              <mat-icon>difference</mat-icon>
+              <div class="tabla-wrap">
+                <p><b>{{ r.diferentes.length }}</b> con datos distintos a los registrados. No se modifican; si corresponde, edítalas en Asignaturas:</p>
+                <table class="tabla">
+                  <thead><tr><th>Fila</th><th>Código</th><th>Diferencia</th></tr></thead>
+                  <tbody>
+                    @for (d of r.diferentes; track d.fila) {
+                      <tr><td class="num">{{ d.fila }}</td><td>{{ d.codigo }}</td><td>{{ d.detalle }}</td></tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          }
+
+          @if (r.omitidas.length) {
+            <div class="alert warn">
+              <mat-icon>warning</mat-icon>
+              <div class="tabla-wrap">
+                <p><b>{{ r.omitidas.length }}</b> fila(s) {{ r.simulacion ? 'no se importarán' : 'no se importaron' }}:</p>
+                <table class="tabla">
+                  <thead><tr><th>Fila</th><th>Asignatura</th><th>Motivo</th></tr></thead>
+                  <tbody>
+                    @for (o of r.omitidas; track o.fila) {
+                      <tr><td class="num">{{ o.fila }}</td><td>{{ o.texto || '—' }}</td><td>{{ o.motivo }}</td></tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          }
+        </mat-card-content>
+      </mat-card>
+    }
+  </div>
+</div>

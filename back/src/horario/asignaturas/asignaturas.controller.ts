@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -8,8 +9,17 @@ import {
   Patch,
   Post,
   Query,
+  Res,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { memoryStorage } from 'multer';
+import type { Response } from 'express';
+import { CsrfGuard } from '../../auth/guards/csrf.guard';
+import { ImportarMallaDto, PlantillaMallaDto } from './importacion/importar-malla.dto';
+import { ImportarMallaService } from './importacion/importar-malla.service';
 import { AsignaturasService } from './asignaturas.service';
 import { CreateAsignaturaDto } from './dto/create-asignatura.dto';
 import { UpdateAsignaturaDto } from './dto/update-asignatura.dto';
@@ -28,7 +38,38 @@ export class AsignaturasController {
   constructor(
     private readonly service: AsignaturasService,
     private readonly bloques: BloquesService,
+    private readonly importarMalla: ImportarMallaService,
   ) {}
+
+  // ---------- Importar asignaturas desde la planilla "Plan de Estudio" ----------
+  // POST /api/horario/asignaturas/importar   (multipart: file, codigo_carrera, simular)
+  @Post('importar')
+  @UseGuards(CsrfGuard)
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: memoryStorage(),
+      fileFilter: (req, file, cb) =>
+        file.originalname.toLowerCase().endsWith('.xlsx')
+          ? cb(null, true)
+          : cb(new BadRequestException('Solo se permiten archivos .xlsx'), false),
+      limits: { fileSize: 5 * 1024 * 1024 },
+    }),
+  )
+  importar(@UploadedFile() file: Express.Multer.File, @Body() dto: ImportarMallaDto) {
+    if (!file) throw new BadRequestException('Debe adjuntar la planilla .xlsx');
+    return this.importarMalla.importar(file.buffer, dto.codigo_carrera, dto.simular === 'true');
+  }
+
+  // GET /api/horario/asignaturas/importar/plantilla?id_plan=
+  @Get('importar/plantilla')
+  async plantilla(@Query() q: PlantillaMallaDto, @Res() res: Response) {
+    const { nombre, archivo } = await this.importarMalla.plantilla(q.id_plan);
+    // Directo con `res`: el DateFormatInterceptor global convierte a JSON lo que se retorna
+    res
+      .type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+      .attachment(nombre)
+      .send(archivo);
+  }
 
   @Post()
   create(@Body() dto: CreateAsignaturaDto) {
