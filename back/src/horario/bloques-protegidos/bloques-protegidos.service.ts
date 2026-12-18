@@ -50,8 +50,6 @@ export interface BloqueProtegidoAgrupado {
   id_dia: number;
   // YYYY-MM-DD si es de una sola fecha; null si se repite cada semana
   fecha: string | null;
-  // Quién pide la reserva de sala de una sola fecha; null en el resto
-  responsable: string | null;
   bloque_inicio: number;
   bloque_fin: number;
   bloques: number[];
@@ -112,7 +110,6 @@ export class BloquesProtegidosService {
       y: BloqueProtegidoConRelaciones,
     ) =>
       mismaFecha(x.fecha, y.fecha) &&
-      x.responsable === y.responsable &&
       // Los de una fecha no se unen sobre la colación, así cada tramo se puede editar
       (!y.fecha || mismaJornada(x.id_bloque, y.id_bloque)) &&
       x.id_dia === y.id_dia &&
@@ -161,7 +158,6 @@ export class BloquesProtegidosService {
       dia: primero.dia?.nombre ?? '',
       id_dia: primero.id_dia,
       fecha: primero.fecha ? formatoFecha(primero.fecha) : null,
-      responsable: primero.responsable ?? null,
       bloque_inicio: primero.id_bloque,
       bloque_fin: ultimo.id_bloque,
       bloques: items.map((i) => i.id_bloque),
@@ -457,13 +453,6 @@ export class BloquesProtegidosService {
       dto.alcance === AlcanceBloqueProtegido.SALA && dto.id_sala
         ? dto.id_sala
         : null;
-    // HOR-21: la reserva de una sola fecha es una ocupación puntual: lleva responsable
-    const responsable = reservaSala && fecha ? dto.responsable?.trim() || null : null;
-    if (reservaSala && fecha && !responsable) {
-      throw new BadRequestException(
-        'Una reserva de sala de una sola fecha debe indicar el responsable',
-      );
-    }
     if (reservaSala && fecha) {
       await this.rechazarSalaOcupada(
         tx,
@@ -484,7 +473,6 @@ export class BloquesProtegidosService {
           id_dia: dia.id_dia,
           id_bloque: bNum,
           fecha,
-          responsable,
           codigo_carrera: dto.codigo_carrera ?? null,
           semestre: dto.semestre ?? null,
           contrato: dto.contrato ?? null,
@@ -529,7 +517,6 @@ export class BloquesProtegidosService {
       alcance: dto.alcance,
       dias: diasNombres,
       fecha: fecha ? formatoFecha(fecha) : null,
-      responsable,
       bloque_inicio: dto.bloque_inicio,
       bloque_fin: dto.bloque_fin,
     };
@@ -648,8 +635,6 @@ export class BloquesProtegidosService {
       dto.bloque_inicio !== undefined ||
       dto.bloque_fin !== undefined ||
       dto.fecha !== undefined ||
-      // El responsable se edita en todo el bloque, con las mismas validaciones que al crearlo
-      dto.responsable !== undefined ||
       dto.dias?.length ||
       dto.dia
     ) {
@@ -724,10 +709,6 @@ export class BloquesProtegidosService {
         contrato: destinatario.contrato ?? undefined,
         id_usuario: destinatario.id_usuario ?? undefined,
         id_sala: destinatario.id_sala ?? undefined,
-        responsable:
-          dto.responsable !== undefined
-            ? dto.responsable
-            : (bloque.responsable ?? undefined),
       });
       return { mensaje: 'Bloque protegido actualizado correctamente', ...r };
     });
@@ -739,7 +720,6 @@ export class BloquesProtegidosService {
     alcance: AlcanceBloqueProtegido;
     id_dia: number;
     fecha: Date | null;
-    responsable: string | null;
     codigo_carrera: string | null;
     semestre: number | null;
     contrato: TipoContrato | null;
@@ -751,7 +731,6 @@ export class BloquesProtegidosService {
       alcance: b.alcance,
       id_dia: b.id_dia,
       fecha: b.fecha,
-      responsable: b.responsable,
       codigo_carrera: b.codigo_carrera,
       semestre: b.semestre,
       contrato: b.contrato,

@@ -147,8 +147,6 @@ export interface UsoReserva extends UsoBase {
   nombre: string;
   // true: se repite cada semana; false: solo esa fecha
   semanal: boolean;
-  // HOR-21: quién pidió la reserva de una sola fecha; null en las semanales
-  responsable: string | null;
 }
 
 // Ocupación de una fecha. HOR-102 agregará aquí el motivo y el responsable
@@ -271,7 +269,6 @@ export function usosDeLaSemana(p: {
     dia: string;
     id_bloque: number;
     fecha: Date | null;
-    responsable?: string | null;
   }[];
   puntuales: { fecha: Date; id_bloque: number }[];
 }): UsoSala[] {
@@ -306,7 +303,7 @@ export function usosDeLaSemana(p: {
         porDia.has(r.dia) &&
         (!r.fecha || porDia.get(r.dia)!.fecha === aTexto(r.fecha)),
     ),
-    (r) => `${r.dia}|${r.fecha ? 'fecha' : 'semanal'}|${r.nombre}|${r.responsable ?? ''}`,
+    (r) => `${r.dia}|${r.fecha ? 'fecha' : 'semanal'}|${r.nombre}`,
   ).map(({ fila, inicio, fin }): UsoReserva => {
     const d = porDia.get(fila.dia)!;
     return {
@@ -318,7 +315,6 @@ export function usosDeLaSemana(p: {
       ...horas(inicio, fin),
       nombre: fila.nombre,
       semanal: !fila.fecha,
-      responsable: fila.responsable ?? null,
     };
   });
 

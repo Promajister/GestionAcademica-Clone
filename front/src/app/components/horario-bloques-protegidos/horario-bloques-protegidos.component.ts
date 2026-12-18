@@ -109,12 +109,6 @@ export class HorarioBloquesProtegidosComponent implements OnInit {
   idUsuarioProfesor: number | null = null;
   // Alcance SALA: sala que se reserva
   idSala: number | null = null;
-  // HOR-21: quién pide la reserva de sala de una sola fecha
-  responsable = '';
-
-  get pideResponsable(): boolean {
-    return this.alcance === 'SALA' && this.frecuencia === 'FECHA';
-  }
 
   // Modal confirmación eliminar
   bloquePorEliminar: BloqueProtegidoDTO | null = null;
@@ -391,13 +385,6 @@ export class HorarioBloquesProtegidosComponent implements OnInit {
       return;
     }
 
-    if (this.pideResponsable && !this.responsable.trim()) {
-      this.snack.open('Indica el responsable de la reserva', 'Cerrar', {
-        duration: 3500,
-      });
-      return;
-    }
-
     this.guardando = true;
 
     if (this.editandoId) {
@@ -429,7 +416,6 @@ export class HorarioBloquesProtegidosComponent implements OnInit {
               : undefined,
           id_sala:
             this.alcance === 'SALA' && this.idSala ? this.idSala : undefined,
-          responsable: this.pideResponsable ? this.responsable.trim() : undefined,
         })
         .subscribe({
           next: (r) => {
@@ -474,7 +460,6 @@ export class HorarioBloquesProtegidosComponent implements OnInit {
               : undefined,
           id_sala:
             this.alcance === 'SALA' && this.idSala ? this.idSala : undefined,
-          responsable: this.pideResponsable ? this.responsable.trim() : undefined,
         })
         .subscribe({
           next: (r) => {
@@ -522,7 +507,6 @@ export class HorarioBloquesProtegidosComponent implements OnInit {
     this.contrato = b.contrato ?? '';
     this.idUsuarioProfesor = b.id_usuario ?? null;
     this.idSala = b.id_sala ?? null;
-    this.responsable = b.responsable ?? '';
 
     // Hacer scroll al formulario (queda bajo la lista de bloques registrados)
     document
@@ -554,7 +538,6 @@ export class HorarioBloquesProtegidosComponent implements OnInit {
     this.contrato = '';
     this.idUsuarioProfesor = null;
     this.idSala = null;
-    this.responsable = '';
   }
 
   // Eliminar
@@ -608,9 +591,7 @@ export class HorarioBloquesProtegidosComponent implements OnInit {
       case 'ACADEMICO_INDIVIDUAL':
         return b.profesor?.usuario?.nombre || `Docente #${b.id_usuario}`;
       case 'SALA':
-        return b.fecha
-          ? `${b.sala?.nombre || `Sala #${b.id_sala}`}: reservada ese día${b.responsable ? ` · Responsable: ${b.responsable}` : ''}`
-          : `${b.sala?.nombre || `Sala #${b.id_sala}`}: sin clases en ese horario`;
+        return `${b.sala?.nombre || `Sala #${b.id_sala}`}: ${b.fecha ? 'reservada ese día' : 'sin clases en ese horario'}`;
       default:
         return '—';
     }
