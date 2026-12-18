@@ -152,7 +152,7 @@ describe('BloquesProtegidosService con fecha', () => {
     expect(prisma.bloqueProtegido.createMany).not.toHaveBeenCalled();
   });
 
-  it('HOR-21: con una clase del horario vigente o guardado la rechaza', async () => {
+  it('HOR-21: sobre una clase la guarda, porque tiene prioridad, y avisa qué clase cede la sala', async () => {
     prisma.horario.findMany.mockResolvedValue([
       {
         curso: { codigo_asignatura: 'HG077', grupo: 'A' },
@@ -160,9 +160,11 @@ describe('BloquesProtegidosService con fecha', () => {
         id_bloque: 1,
       },
     ]);
-    await expect(service.create(reserva)).rejects.toThrow(
-      'La sala tiene clases el 2026-12-15: HG077 (grupo A) el MARTES bloque 1',
-    );
+    const r = await service.create(reserva);
+    expect(r.total_creados).toBe(2);
+    expect(r.advertencias).toEqual([
+      'HG077 (grupo A) el MARTES bloque 1 no tendrá la sala el 2026-12-15: la reserva tiene prioridad',
+    ]);
     const { where } = prisma.horario.findMany.mock.calls[0][0];
     expect(where).toMatchObject({
       curso: { year: 2026, semestre: 2 },
@@ -171,10 +173,9 @@ describe('BloquesProtegidosService con fecha', () => {
       id_bloque: { in: [1, 2] },
       estado: { in: ['ACTIVO', 'PROPUESTA'] }, // el borrador no cuenta
     });
-    expect(prisma.bloqueProtegido.createMany).not.toHaveBeenCalled();
   });
 
-  it('HOR-21: una clase externa en la sala también la rechaza', async () => {
+  it('HOR-21: también avisa por una clase externa', async () => {
     prisma.horarioExterno.findMany.mockResolvedValue([
       {
         curso: { codigo_asignatura: 'EX010', grupo: 'B' },
@@ -182,12 +183,14 @@ describe('BloquesProtegidosService con fecha', () => {
         id_bloque: 2,
       },
     ]);
-    await expect(service.create(reserva)).rejects.toThrow('EX010 (grupo B)');
+    const r = await service.create(reserva);
+    expect(r.advertencias[0]).toContain('EX010 (grupo B)');
   });
 
   it('HOR-21: fuera de las fechas de clases no busca clases', async () => {
     const r = await service.create({ ...reserva, fecha: '2026-12-22' });
     expect(r.total_creados).toBe(2);
+    expect(r.advertencias).toEqual([]);
     expect(prisma.horario.findMany).not.toHaveBeenCalled();
   });
 

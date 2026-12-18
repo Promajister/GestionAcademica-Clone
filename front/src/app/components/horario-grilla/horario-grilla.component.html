@@ -204,6 +204,12 @@
                     <mat-icon class="choque-icon">warning</mat-icon>
                     <span class="choque-texto">{{ celda.cruce }}</span>
                   </div>
+
+                  <!-- Aviso informativo de la página (no es un cruce) -->
+                  <div class="nota-banner" *ngIf="celda.nota">
+                    <mat-icon class="choque-icon">event_busy</mat-icon>
+                    <span class="choque-texto">{{ celda.nota }}</span>
+                  </div>
                 </div>
               </td>
             } @else {

@@ -498,17 +498,29 @@ export class BloquesProtegidosService {
       data: registrosAInsertar,
     });
 
-    // Las semanales solo avisan: la propuesta se vuelve a generar respetándolas.
-    // Las de una fecha ya se rechazaron si había clase (rechazarSalaOcupada)
-    const advertencias =
-      reservaSala && !fecha
-        ? await this.clasesEnReserva(
+    // Con clases en esos bloques solo se avisa. Semanal: la propuesta se vuelve a generar
+    // respetándola. De una fecha: tiene prioridad, ese día la clase no tiene la sala
+    const advertencias = !reservaSala
+      ? []
+      : fecha
+        ? (
+            await this.clasesEnFecha(
+              tx,
+              reservaSala,
+              diasEncontrados[0].id_dia,
+              bloquesNums,
+              fecha,
+            )
+          ).map(
+            (c) =>
+              `${c} no tendrá la sala el ${formatoFecha(fecha)}: la reserva tiene prioridad`,
+          )
+        : await this.clasesEnReserva(
             tx,
             reservaSala,
             diasEncontrados.map((d) => d.id_dia),
             bloquesNums,
-          )
-        : [];
+          );
 
     return {
       advertencias,
@@ -524,7 +536,8 @@ export class BloquesProtegidosService {
   }
 
   // HOR-21 CA2: una reserva de una sola fecha no puede pisar otra reserva (semanal o de ese
-  // día), una ocupación puntual ni una clase del horario que rige ese día
+  // día) ni una ocupación puntual. Sobre una clase sí: es un bloqueo y tiene prioridad (decisión
+  // del PO, 17/12); se avisa qué clases no tendrán la sala ese día
   private async rechazarSalaOcupada(
     tx: Tx,
     id_sala: number,
@@ -554,12 +567,6 @@ export class BloquesProtegidosService {
     if (puntual) {
       throw new ConflictException(
         `La sala tiene una ocupación puntual el ${formatoFecha(fecha)} bloque ${puntual.id_bloque}`,
-      );
-    }
-    const clases = await this.clasesEnFecha(tx, id_sala, id_dia, bloques, fecha);
-    if (clases.length) {
-      throw new ConflictException(
-        `La sala tiene clases el ${formatoFecha(fecha)}: ${clases.join('; ')}`,
       );
     }
   }

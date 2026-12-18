@@ -239,7 +239,7 @@
             </mat-select>
             <mat-hint>
               {{ frecuencia === 'FECHA'
-                ? 'Solo ese día: no se puede reservar si la sala tiene clase o ya está ocupada'
+                ? 'Solo ese día: tiene prioridad sobre las clases; no puede pisar otra reserva'
                 : 'Se repite cada semana: no se ponen clases en esa sala y horario' }}
             </mat-hint>
           </mat-form-field>
