@@ -49,6 +49,9 @@ export interface CeldaGrilla {
   cruce?: string;
   // Detalle del cruce para el tooltip: cada clase con su semestre, plan y sala
   cruceDetalle?: string;
+  // Aviso informativo, sin ser cruce (ej. clases que ceden la sala a una reserva de una fecha)
+  nota?: string;
+  notaDetalle?: string;
   // Carrera y nivel de la clase, para la vista por sala donde se mezclan niveles
   nivel?: string;
   // Propuesta de horario: docente(s) del curso o aviso de curso sin docente
@@ -171,7 +174,9 @@ export class HorarioGrillaComponent implements OnInit {
     if (c.tipo === 'PROTEGIDO') {
       return 'Bloque protegido: ' + c.etiqueta + (c.detalle ? ' (' + c.detalle + ')' : '');
     }
-    if (c.cruce) return c.cruceDetalle ?? c.cruce;
+    const nota = c.nota ? (c.notaDetalle ?? c.nota) : '';
+    if (c.cruce) return [c.cruceDetalle ?? c.cruce, nota].filter(Boolean).join('\n\n');
+    if (nota) return nota;
     if (c.advertencia_choque) {
       return 'Superposición con bloque protegido: ' + c.bloque_protegido_nombre;
     }

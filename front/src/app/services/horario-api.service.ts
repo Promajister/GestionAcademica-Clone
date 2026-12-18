@@ -131,6 +131,8 @@ export interface BloqueProtegidoDTO {
   id_dia?: number;
   // YYYY-MM-DD si es de una sola fecha; null si se repite cada semana
   fecha: string | null;
+  // HOR-21: quién pidió la reserva de sala de una sola fecha
+  responsable?: string | null;
   bloque_inicio: number;
   bloque_fin: number;
   bloques?: number[];
@@ -165,6 +167,8 @@ export interface CreateBloqueProtegidoPayload {
   contrato?: string;
   id_usuario?: number;
   id_sala?: number;
+  // Obligatorio en una reserva de sala de una sola fecha
+  responsable?: string;
 }
 
 export interface ProfesorItemDTO {
@@ -364,6 +368,7 @@ export class HorarioApiService {
     return this.http.post<AsignaturaDTO>(
       `${this.baseUrl}/asignaturas`,
       payload,
+      { headers: this.csrfHeaders() },
     );
   }
 
@@ -374,11 +379,14 @@ export class HorarioApiService {
     return this.http.patch<AsignaturaDTO>(
       `${this.baseUrl}/asignaturas/${codigo}`,
       payload,
+      { headers: this.csrfHeaders() },
     );
   }
 
   deleteAsignatura(codigo: string | number): Observable<void> {
-    return this.http.delete<void>(`${this.baseUrl}/asignaturas/${codigo}`);
+    return this.http.delete<void>(`${this.baseUrl}/asignaturas/${codigo}`, {
+      headers: this.csrfHeaders(),
+    });
   }
 
   getBloques(params?: {
@@ -461,6 +469,7 @@ export class HorarioApiService {
     return this.http.post<{ mensaje: string; total_creados?: number; advertencias?: string[] }>(
       `${this.baseUrl}/bloques-protegidos`,
       payload,
+      { headers: this.csrfHeaders() },
     );
   }
 
@@ -471,6 +480,7 @@ export class HorarioApiService {
     return this.http.patch<{ mensaje: string; advertencias?: string[] }>(
       `${this.baseUrl}/bloques-protegidos/${id}`,
       payload,
+      { headers: this.csrfHeaders() },
     );
   }
 
@@ -481,7 +491,7 @@ export class HorarioApiService {
     const params = new HttpParams().set('grupo', String(grupo));
     return this.http.delete<{ mensaje: string; eliminados?: number }>(
       `${this.baseUrl}/bloques-protegidos/${id}`,
-      { params },
+      { params, headers: this.csrfHeaders() },
     );
   }
 
@@ -499,7 +509,11 @@ export class HorarioApiService {
       mensaje: string;
       ids: number[];
       desde: { dia: DiaSemana; bloque_inicio: number };
-    }>(`${this.baseUrl}/bloques-protegidos/mover`, { ids, dia, bloque_inicio });
+    }>(
+      `${this.baseUrl}/bloques-protegidos/mover`,
+      { ids, dia, bloque_inicio },
+      { headers: this.csrfHeaders() },
+    );
   }
 
   // ---------- DISPONIBILIDAD DOCENTE (DIS-F02) ----------

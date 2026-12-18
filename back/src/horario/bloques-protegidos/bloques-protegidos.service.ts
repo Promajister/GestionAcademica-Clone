@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import {
   AlcanceBloqueProtegido,
+  EstadoHorario,
   Prisma,
   TipoContrato,
   TipoDia,
@@ -19,6 +20,7 @@ import { QueryAplicablesDto } from './dto/query-aplicables.dto';
 import { MoverBloqueProtegidoDto } from './dto/mover-bloque-protegido.dto';
 import { bloquePorNumero, mismaJornada, rangoBloques } from '../common/grilla';
 import { formatoFecha } from '../common/choques';
+import { rangoSemestre } from '../common/semestres';
 import {
   SOLO_SEMANALES,
   leerFechaProtegido,
@@ -48,6 +50,8 @@ export interface BloqueProtegidoAgrupado {
   id_dia: number;
   // YYYY-MM-DD si es de una sola fecha; null si se repite cada semana
   fecha: string | null;
+  // Quién pide la reserva de sala de una sola fecha; null en el resto
+  responsable: string | null;
   bloque_inicio: number;
   bloque_fin: number;
   bloques: number[];
@@ -108,6 +112,7 @@ export class BloquesProtegidosService {
       y: BloqueProtegidoConRelaciones,
     ) =>
       mismaFecha(x.fecha, y.fecha) &&
+      x.responsable === y.responsable &&
       // Los de una fecha no se unen sobre la colación, así cada tramo se puede editar
       (!y.fecha || mismaJornada(x.id_bloque, y.id_bloque)) &&
       x.id_dia === y.id_dia &&
@@ -156,6 +161,7 @@ export class BloquesProtegidosService {
       dia: primero.dia?.nombre ?? '',
       id_dia: primero.id_dia,
       fecha: primero.fecha ? formatoFecha(primero.fecha) : null,
+      responsable: primero.responsable ?? null,
       bloque_inicio: primero.id_bloque,
       bloque_fin: ultimo.id_bloque,
       bloques: items.map((i) => i.id_bloque),
@@ -451,6 +457,13 @@ export class BloquesProtegidosService {
       dto.alcance === AlcanceBloqueProtegido.SALA && dto.id_sala
         ? dto.id_sala
         : null;
+    // HOR-21: la reserva de una sola fecha es una ocupación puntual: lleva responsable
+    const responsable = reservaSala && fecha ? dto.responsable?.trim() || null : null;
+    if (reservaSala && fecha && !responsable) {
+      throw new BadRequestException(
+        'Una reserva de sala de una sola fecha debe indicar el responsable',
+      );
+    }
     if (reservaSala && fecha) {
       await this.rechazarSalaOcupada(
         tx,
@@ -471,6 +484,7 @@ export class BloquesProtegidosService {
           id_dia: dia.id_dia,
           id_bloque: bNum,
           fecha,
+          responsable,
           codigo_carrera: dto.codigo_carrera ?? null,
           semestre: dto.semestre ?? null,
           contrato: dto.contrato ?? null,
@@ -484,15 +498,29 @@ export class BloquesProtegidosService {
       data: registrosAInsertar,
     });
 
-    const advertencias = reservaSala
-      ? await this.clasesEnReserva(
-          tx,
-          reservaSala,
-          diasEncontrados.map((d) => d.id_dia),
-          bloquesNums,
-          fecha,
-        )
-      : [];
+    // Con clases en esos bloques solo se avisa. Semanal: la propuesta se vuelve a generar
+    // respetándola. De una fecha: tiene prioridad, ese día la clase no tiene la sala
+    const advertencias = !reservaSala
+      ? []
+      : fecha
+        ? (
+            await this.clasesEnFecha(
+              tx,
+              reservaSala,
+              diasEncontrados[0].id_dia,
+              bloquesNums,
+              fecha,
+            )
+          ).map(
+            (c) =>
+              `${c} no tendrá la sala el ${formatoFecha(fecha)}: la reserva tiene prioridad`,
+          )
+        : await this.clasesEnReserva(
+            tx,
+            reservaSala,
+            diasEncontrados.map((d) => d.id_dia),
+            bloquesNums,
+          );
 
     return {
       advertencias,
@@ -501,13 +529,15 @@ export class BloquesProtegidosService {
       alcance: dto.alcance,
       dias: diasNombres,
       fecha: fecha ? formatoFecha(fecha) : null,
+      responsable,
       bloque_inicio: dto.bloque_inicio,
       bloque_fin: dto.bloque_fin,
     };
   }
 
-  // Una reserva de una sola fecha no puede pisar otra reserva (semanal o de ese día) ni una
-  // ocupación puntual. Con una clase solo se avisa, igual que en las reservas semanales
+  // HOR-21 CA2: una reserva de una sola fecha no puede pisar otra reserva (semanal o de ese
+  // día) ni una ocupación puntual. Sobre una clase sí: es un bloqueo y tiene prioridad (decisión
+  // del PO, 17/12); se avisa qué clases no tendrán la sala ese día
   private async rechazarSalaOcupada(
     tx: Tx,
     id_sala: number,
@@ -541,6 +571,67 @@ export class BloquesProtegidosService {
     }
   }
 
+  // Clases que usan la sala el día de la semana de la fecha, si la fecha cae dentro de las
+  // clases de un semestre. Cuentan el horario vigente y la propuesta guardada (lo mismo que
+  // muestra "Por semana"), no el borrador, más las asignaturas externas
+  private async clasesEnFecha(
+    tx: Tx,
+    id_sala: number,
+    id_dia: number,
+    bloques: number[],
+    fecha: Date,
+  ): Promise<string[]> {
+    const year = fecha.getUTCFullYear();
+    const texto = formatoFecha(fecha);
+    const periodo = ([1, 2] as const).find((p) => {
+      const r = rangoSemestre(year, p);
+      return texto >= r.inicio && texto <= r.fin;
+    });
+    if (!periodo) return [];
+    const filtro = {
+      curso: { year, semestre: periodo },
+      id_sala,
+      id_dia,
+      id_bloque: { in: bloques },
+    };
+    const [propias, externas] = await Promise.all([
+      tx.horario.findMany({
+        where: {
+          ...filtro,
+          estado: { in: [EstadoHorario.ACTIVO, EstadoHorario.PROPUESTA] },
+        },
+        include: { dia: true, curso: true },
+      }),
+      tx.horarioExterno.findMany({
+        where: filtro,
+        include: { dia: true, curso: true },
+      }),
+    ]);
+    return this.describirClases([...propias, ...externas]).map(
+      ({ clase, rango }) => `${clase} ${rango}`,
+    );
+  }
+
+  // Una línea por clase y día, con su rango de bloques (ej. "HG057 (grupo A) el LUNES bloques 1-2")
+  private describirClases(
+    filas: {
+      curso: { codigo_asignatura: string; grupo: string };
+      dia: { nombre: string };
+      id_bloque: number;
+    }[],
+  ): { clase: string; rango: string }[] {
+    const porClase = new Map<string, number[]>();
+    for (const h of filas) {
+      const k = `${h.curso.codigo_asignatura} (grupo ${h.curso.grupo}) el ${h.dia.nombre}`;
+      porClase.set(k, [...(porClase.get(k) ?? []), h.id_bloque]);
+    }
+    return [...porClase].map(([clase, bs]) => {
+      const u = [...new Set(bs)].sort((a, b) => a - b);
+      const rango = u.length > 1 ? `bloques ${u[0]}-${u[u.length - 1]}` : `bloque ${u[0]}`;
+      return { clase, rango };
+    });
+  }
+
   // ---------- PATCH /horario/bloques-protegidos/:id ----------
   // Con rango, días o fecha se edita el bloque completo como se ve en la lista (todas sus
   // filas seguidas). Sin ellos, solo los datos de la fila indicada
@@ -557,6 +648,8 @@ export class BloquesProtegidosService {
       dto.bloque_inicio !== undefined ||
       dto.bloque_fin !== undefined ||
       dto.fecha !== undefined ||
+      // El responsable se edita en todo el bloque, con las mismas validaciones que al crearlo
+      dto.responsable !== undefined ||
       dto.dias?.length ||
       dto.dia
     ) {
@@ -631,6 +724,10 @@ export class BloquesProtegidosService {
         contrato: destinatario.contrato ?? undefined,
         id_usuario: destinatario.id_usuario ?? undefined,
         id_sala: destinatario.id_sala ?? undefined,
+        responsable:
+          dto.responsable !== undefined
+            ? dto.responsable
+            : (bloque.responsable ?? undefined),
       });
       return { mensaje: 'Bloque protegido actualizado correctamente', ...r };
     });
@@ -642,6 +739,7 @@ export class BloquesProtegidosService {
     alcance: AlcanceBloqueProtegido;
     id_dia: number;
     fecha: Date | null;
+    responsable: string | null;
     codigo_carrera: string | null;
     semestre: number | null;
     contrato: TipoContrato | null;
@@ -653,6 +751,7 @@ export class BloquesProtegidosService {
       alcance: b.alcance,
       id_dia: b.id_dia,
       fecha: b.fecha,
+      responsable: b.responsable,
       codigo_carrera: b.codigo_carrera,
       semestre: b.semestre,
       contrato: b.contrato,
@@ -825,23 +924,15 @@ export class BloquesProtegidosService {
     };
   }
 
-  // Clases que ya están en la sala en los bloques reservados (horario vigente,
-  // propuesta guardada o borrador: cualquiera de ellas tendría que regenerarse).
-  // Con fecha, solo las del semestre del año en que cae: la clase no se mueve, se avisa
+  // Clases que ya están en la sala en los bloques de una reserva semanal (horario vigente,
+  // propuesta guardada o borrador: cualquiera de ellas tendría que regenerarse)
   private async clasesEnReserva(
     tx: Tx,
     id_sala: number,
     dias: number[],
     bloques: number[],
-    fecha: Date | null,
   ): Promise<string[]> {
     const filtro = {
-      ...(fecha && {
-        curso: {
-          year: fecha.getUTCFullYear(),
-          semestre: fecha.getUTCMonth() < 7 ? 1 : 2,
-        },
-      }),
       id_sala,
       id_dia: { in: dias },
       id_bloque: { in: bloques },
@@ -856,22 +947,10 @@ export class BloquesProtegidosService {
         include: { dia: true, curso: true },
       }),
     ]);
-    // Una línea por clase y día, con su rango de bloques (ej. "HG057 (grupo A) el LUNES bloques 1-2")
-    const porClase = new Map<string, number[]>();
-    for (const h of [
-      ...propias.map((x) => ({ curso: x.curso, dia: x.dia.nombre, b: x.id_bloque })),
-      ...externas.map((x) => ({ curso: x.curso, dia: x.dia.nombre, b: x.id_bloque })),
-    ]) {
-      const k = `${h.curso.codigo_asignatura} (grupo ${h.curso.grupo}) el ${h.dia}`;
-      porClase.set(k, [...(porClase.get(k) ?? []), h.b]);
-    }
-    return [...porClase].map(([k, bs]) => {
-      const u = [...new Set(bs)].sort((a, b) => a - b);
-      const rango = u.length > 1 ? `bloques ${u[0]}-${u[u.length - 1]}` : `bloque ${u[0]}`;
-      return fecha
-        ? `${k} ${rango} también usa la sala el ${formatoFecha(fecha)}`
-        : `${k} ${rango} ya está en la sala: vuelve a generar la propuesta`;
-    });
+    return this.describirClases([...propias, ...externas]).map(
+      ({ clase, rango }) =>
+        `${clase} ${rango} ya está en la sala: vuelve a generar la propuesta`,
+    );
   }
 
   private async validarDestinatario(tx: Tx, dto: CreateBloqueProtegidoDto) {

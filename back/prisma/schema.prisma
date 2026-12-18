@@ -1049,6 +1049,8 @@ model BloqueProtegido {
   id_sala             Int?
   // null: se repite cada semana. Con fecha: solo ese día (id_dia es su día de la semana)
   fecha               DateTime?              @db.Date
+  // HOR-21: quién pide la reserva de sala de una sola fecha (obligatorio en ellas; null en el resto)
+  responsable         String?                @db.VarChar(80)
 
   dia      Dia           @relation(fields: [id_dia], references: [id_dia], onDelete: Cascade)
   bloque   BloqueHorario @relation(fields: [id_bloque], references: [id_bloque], onDelete: Cascade)

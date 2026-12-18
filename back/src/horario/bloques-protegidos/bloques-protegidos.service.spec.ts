@@ -60,6 +60,7 @@ const fila = (id: number, id_bloque: number, fecha: Date | null) => ({
   contrato: null,
   id_usuario: null,
   id_sala: null,
+  responsable: null,
   dia: { nombre: 'MARTES' },
 });
 
@@ -93,6 +94,7 @@ describe('BloquesProtegidosService con fecha', () => {
     alcance: 'SALA' as const,
     id_sala: 4,
     fecha: '2026-12-15',
+    responsable: 'Ana Rojas',
   };
 
   beforeEach(() => {
@@ -150,7 +152,7 @@ describe('BloquesProtegidosService con fecha', () => {
     expect(prisma.bloqueProtegido.createMany).not.toHaveBeenCalled();
   });
 
-  it('con una clase solo avisa, mirando el semestre de la fecha', async () => {
+  it('HOR-21: sobre una clase la guarda, porque tiene prioridad, y avisa qué clase cede la sala', async () => {
     prisma.horario.findMany.mockResolvedValue([
       {
         curso: { codigo_asignatura: 'HG077', grupo: 'A' },
@@ -159,13 +161,87 @@ describe('BloquesProtegidosService con fecha', () => {
       },
     ]);
     const r = await service.create(reserva);
+    expect(r.total_creados).toBe(2);
     expect(r.advertencias).toEqual([
-      'HG077 (grupo A) el MARTES bloque 1 también usa la sala el 2026-12-15',
+      'HG077 (grupo A) el MARTES bloque 1 no tendrá la sala el 2026-12-15: la reserva tiene prioridad',
     ]);
-    expect(prisma.horario.findMany.mock.calls[0][0].where.curso).toEqual({
-      year: 2026,
-      semestre: 2,
+    const { where } = prisma.horario.findMany.mock.calls[0][0];
+    expect(where).toMatchObject({
+      curso: { year: 2026, semestre: 2 },
+      id_sala: 4,
+      id_dia: 2,
+      id_bloque: { in: [1, 2] },
+      estado: { in: ['ACTIVO', 'PROPUESTA'] }, // el borrador no cuenta
     });
+  });
+
+  it('HOR-21: también avisa por una clase externa', async () => {
+    prisma.horarioExterno.findMany.mockResolvedValue([
+      {
+        curso: { codigo_asignatura: 'EX010', grupo: 'B' },
+        dia: { nombre: 'MARTES' },
+        id_bloque: 2,
+      },
+    ]);
+    const r = await service.create(reserva);
+    expect(r.advertencias[0]).toContain('EX010 (grupo B)');
+  });
+
+  it('HOR-21: fuera de las fechas de clases no busca clases', async () => {
+    const r = await service.create({ ...reserva, fecha: '2026-12-22' });
+    expect(r.total_creados).toBe(2);
+    expect(r.advertencias).toEqual([]);
+    expect(prisma.horario.findMany).not.toHaveBeenCalled();
+  });
+
+  it('HOR-21: guarda el responsable y lo exige en la reserva de una fecha', async () => {
+    const r = await service.create(reserva);
+    expect(r).toMatchObject({ responsable: 'Ana Rojas', advertencias: [] });
+    expect(
+      prisma.bloqueProtegido.createMany.mock.calls[0][0].data,
+    ).toMatchObject([
+      { id_bloque: 1, responsable: 'Ana Rojas' },
+      { id_bloque: 2, responsable: 'Ana Rojas' },
+    ]);
+    await expect(
+      service.create({ ...reserva, responsable: '  ' }),
+    ).rejects.toThrow('responsable');
+    await expect(
+      service.create({ ...reserva, responsable: undefined }),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('HOR-21: los demás bloques no guardan responsable', async () => {
+    await service.create({ ...base, fecha: '2026-12-15', responsable: 'X' });
+    await service.create({ ...reserva, fecha: undefined, dias: ['LUNES'] });
+    const datos = prisma.bloqueProtegido.createMany.mock.calls.flatMap(
+      (c: any) => c[0].data,
+    );
+    expect(datos.every((d: any) => d.responsable === null)).toBe(true);
+  });
+
+  it('HOR-21: la reserva semanal solo avisa si hay clases', async () => {
+    prisma.horario.findMany.mockResolvedValue([
+      {
+        curso: { codigo_asignatura: 'HG077', grupo: 'A' },
+        dia: { nombre: 'LUNES' },
+        id_bloque: 1,
+      },
+    ]);
+    const r = await service.create({ ...reserva, fecha: undefined, dias: ['LUNES'] });
+    expect(r.advertencias).toEqual([
+      'HG077 (grupo A) el LUNES bloque 1 ya está en la sala: vuelve a generar la propuesta',
+    ]);
+  });
+
+  it('HOR-21: editar el responsable conserva la fecha y reemplaza todo el bloque', async () => {
+    const f = { ...fila(1, 1, FECHA), alcance: 'SALA', id_sala: 4, responsable: 'Ana Rojas' };
+    prisma.bloqueProtegido.findUnique.mockResolvedValue(f);
+    prisma.bloqueProtegido.findMany.mockResolvedValue([f]);
+    await service.update(1, { responsable: 'Luis Soto' });
+    expect(
+      prisma.bloqueProtegido.createMany.mock.calls[0][0].data,
+    ).toMatchObject([{ id_bloque: 1, fecha: FECHA, responsable: 'Luis Soto' }]);
   });
 
   it('editar pasa de semanal a una fecha reemplazando todo el rango', async () => {

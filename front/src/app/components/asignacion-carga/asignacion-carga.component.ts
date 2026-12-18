@@ -15,6 +15,7 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import { coincideNombre } from '../../utils/buscar-nombre';
 
 interface ProfesorAsignado {
   profesor: ProfesorAsignable;
@@ -85,8 +86,7 @@ export class AsignacionCargaComponent implements OnInit {
 
   // Función auxiliar para el filtro de Material
   private _filterProfesores(nombre: string): ProfesorAsignable[] {
-    const filterValue = nombre.toLowerCase();
-    return this.profesores.filter(p => p.nombre.toLowerCase().includes(filterValue));
+    return this.profesores.filter(p => coincideNombre(nombre, p.nombre));
   }
 
   // Muestra el nombre del profesor en el input en lugar de un objeto

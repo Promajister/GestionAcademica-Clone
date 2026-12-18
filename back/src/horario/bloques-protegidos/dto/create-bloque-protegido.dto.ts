@@ -78,4 +78,11 @@ export class CreateBloqueProtegidoDto {
   @IsOptional()
   @IsInt({ message: 'id_sala debe ser un número entero' })
   id_sala?: number;
+
+  // HOR-21: quién pide la reserva. Obligatorio en una reserva de sala de una sola fecha
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(80, { message: 'El responsable admite hasta 80 caracteres' })
+  responsable?: string;
 }

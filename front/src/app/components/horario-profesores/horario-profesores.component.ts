@@ -23,6 +23,7 @@ import {
   TipoContrato,
   UsuarioDisponibleDTO,
 } from '../../services/profesores-api.service';
+import { coincideNombre } from '../../utils/buscar-nombre';
 
 @Component({
   selector: 'app-horario-profesores',
@@ -107,14 +108,11 @@ export class HorarioProfesoresComponent implements OnInit {
   }
 
   get profesoresFiltrados(): ProfesorDTO[] {
-    const texto = this.filtro.toLowerCase().trim();
-
     return this.profesores.filter((profesor) => {
       return (
         (this.filtroContrato === 'TODOS' ||
           profesor.contrato === this.filtroContrato) &&
-        (profesor.usuario.nombre.toLowerCase().includes(texto) ||
-          profesor.usuario.email.toLowerCase().includes(texto))
+        coincideNombre(this.filtro, profesor.usuario.nombre, profesor.usuario.email)
       );
     });
   }

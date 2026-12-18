@@ -220,7 +220,12 @@ export class HorarioOcupacionSemanalComponent implements OnInit {
   }
 
   private celdaDe(dia: DiaSemana, bloque: number, usos: UsoSalaDTO[]): CeldaGrilla {
-    const [principal, ...otros] = usos;
+    // HOR-21: la reserva de una sola fecha es un bloqueo con prioridad: ocupa la celda y las
+    // clases de ese bloque ceden la sala ese día (no son un cruce)
+    const prioridad = usos.find((u) => u.tipo === 'RESERVA' && !u.semanal);
+    const [principal, ...resto] = prioridad ? [prioridad, ...usos.filter((u) => u !== prioridad)] : usos;
+    const cedidas = prioridad ? resto.filter((u): u is UsoClaseDTO => u.tipo === 'CLASE') : [];
+    const otros = resto.filter((u) => !cedidas.includes(u as UsoClaseDTO));
     const celda: CeldaGrilla = {
       dia,
       bloque_inicio: bloque,
@@ -234,11 +239,23 @@ export class HorarioOcupacionSemanalComponent implements OnInit {
       celda.docente = principal.docentes.join(', ') || undefined;
       celda.de_propuesta = principal.estado === 'PROPUESTA';
     }
+    // HOR-21: la reserva de una sola fecha muestra quién la pidió
+    if (principal.tipo === 'RESERVA' && principal.responsable) {
+      celda.docente = `Resp.: ${principal.responsable}`;
+    }
     if (otros.length) {
       celda.cruce = 'También: ' + otros.map((u) => this.resumenDe(u)).join(' / ');
       celda.cruceDetalle =
         'La sala tiene más de un uso a esta hora:\n' +
-        usos
+        [principal, ...otros]
+          .map((u) => `• ${this.resumenDe(u)} (${u.hora_inicio} a ${u.hora_fin})`)
+          .join('\n');
+    }
+    if (cedidas.length) {
+      celda.nota = 'Sin clase ese día: ' + cedidas.map((u) => this.codigoDe(u)).join(', ');
+      celda.notaDetalle =
+        'La reserva tiene prioridad: ese día no se hace\n' +
+        cedidas
           .map((u) => `• ${this.resumenDe(u)} (${u.hora_inicio} a ${u.hora_fin})`)
           .join('\n');
     }
@@ -263,6 +280,7 @@ export class HorarioOcupacionSemanalComponent implements OnInit {
   private resumenDe(u: UsoSalaDTO): string {
     if (u.tipo === 'CLASE') return `${this.codigoDe(u)} ${u.nombre}`;
     if (u.tipo === 'PUNTUAL') return this.nombreDe(u);
-    return `${u.semanal ? 'Reserva semanal' : 'Reserva de ese día'}: ${u.nombre}`;
+    const resp = u.responsable ? ` (responsable: ${u.responsable})` : '';
+    return `${u.semanal ? 'Reserva semanal' : 'Reserva de ese día'}: ${u.nombre}${resp}`;
   }
 }

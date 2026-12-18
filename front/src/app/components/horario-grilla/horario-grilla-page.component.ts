@@ -43,6 +43,7 @@ import {
   HorarioEmitirDialogComponent,
 } from '../horario-emitir/horario-emitir-dialog.component';
 import { HorarioOcupacionSemanalComponent } from '../horario-ocupacion-semanal/horario-ocupacion-semanal.component';
+import { coincideNombre } from '../../utils/buscar-nombre';
 
 export function formatoAlcanceLegible(bp: BloqueProtegidoDTO): string {
   switch (bp.alcance) {
@@ -254,13 +255,10 @@ export class HorarioGrillaPageComponent implements OnInit {
     );
   }
 
-  // Clases de una sala en el semestre elegido, de cualquier carrera y plan.
-  // Con un nivel elegido (ej. Semestre 4) solo las de ese nivel; con pares o impares, todas
+  // Todas las clases de una sala en el semestre del año, de cualquier carrera, plan y nivel.
+  // El nivel elegido (ej. Semestre 4) solo indica el semestre del año: no filtra (HOR-121)
   clasesEnSala(id_sala: number): ActividadDTO[] {
-    const nivel = this.semestreSeleccionado;
-    return (this.propuesta?.actividades ?? []).filter(
-      (a) => a.id_sala === id_sala && (typeof nivel !== 'number' || a.nivel === nivel),
-    );
+    return (this.propuesta?.actividades ?? []).filter((a) => a.id_sala === id_sala);
   }
 
   // ---------- CAL-F03: horario por docente ----------
@@ -277,21 +275,18 @@ export class HorarioGrillaPageComponent implements OnInit {
   }
 
   get docentesFiltrados() {
-    const q = this.textoDocente.trim().toLowerCase();
-    return q ? this.docentes.filter((d) => d.nombre.toLowerCase().includes(q)) : this.docentes;
+    // Sin tildes y por palabras: "juan perez" encuentra a "Juan Carlos Pérez" (HOR-119, HOR-120)
+    return this.docentes.filter((d) => coincideNombre(this.textoDocente, d.nombre));
   }
 
   get docenteActual() {
     return this.docentes.find((d) => d.id_usuario === this.docenteSeleccionado);
   }
 
-  // Clases de un docente en el semestre elegido, con el mismo criterio que la vista por sala
+  // Todas las clases de un docente en el semestre del año, con el mismo criterio que la vista por sala
   clasesDeDocente(id_usuario: number): ActividadDTO[] {
-    const nivel = this.semestreSeleccionado;
-    return (this.propuesta?.actividades ?? []).filter(
-      (a) =>
-        a.docentes.some((d) => d.id_usuario === id_usuario) &&
-        (typeof nivel !== 'number' || a.nivel === nivel),
+    return (this.propuesta?.actividades ?? []).filter((a) =>
+      a.docentes.some((d) => d.id_usuario === id_usuario),
     );
   }
 
@@ -607,8 +602,8 @@ export class HorarioGrillaPageComponent implements OnInit {
       this.grillas = [
         {
           clave: `docente-${docente.id_usuario}`,
-          titulo: `${docente.nombre} · ${this.etiquetaSemestre} · ${this.nombrePeriodo}`,
-          subtitulo: 'Todas sus clases, con sala y bloque, de todas las carreras y planes',
+          titulo: `${docente.nombre} · ${this.nombrePeriodo}`,
+          subtitulo: 'Todas sus clases, con sala y bloque, de todas las carreras, planes y niveles',
           celdas: this.celdasDe(this.clasesDeDocente(docente.id_usuario), [], 'docente'),
         },
       ];
@@ -616,8 +611,8 @@ export class HorarioGrillaPageComponent implements OnInit {
       // Una sala elegida, o todas: cada sala en su grilla, con todas sus clases del semestre
       this.grillas = (sala ? [sala] : this.salasConUso).map((s) => ({
         clave: `sala-${s.id_sala}`,
-        titulo: `${s.nombre} · ${this.etiquetaSemestre} · ${this.nombrePeriodo}`,
-        subtitulo: 'Todas las clases de la sala, de todas las carreras y planes',
+        titulo: `${s.nombre} · ${this.nombrePeriodo}`,
+        subtitulo: 'Todas las clases de la sala, de todas las carreras, planes y niveles',
         celdas: this.celdasDe(
           this.clasesEnSala(s.id_sala),
           this.reservasSala.filter((r) => r.id_sala === s.id_sala),
