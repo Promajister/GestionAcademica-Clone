@@ -66,7 +66,23 @@ export interface MovimientoCelda {
   celda: CeldaGrilla;
   dia: DiaSemana;
   bloque_inicio: number;
+  // Bloque que estaba bajo el puntero al soltar (sin el desplazamiento de donde se tomó)
+  bloque_soltado: number;
 }
+
+// Marca de un bloque como destino mientras se arrastra (la página decide cuáles):
+// VALIDO (verde), SALA (azul: válido cambiando de sala), AVISO (ámbar: válido con advertencias)
+export interface MarcaDestino {
+  estado: 'VALIDO' | 'SALA' | 'AVISO';
+  // Texto corto que se muestra en el bloque (ej. "Sala 6", "Cruce docente")
+  texto?: string;
+}
+
+const PRIORIDAD_MARCA: Record<MarcaDestino['estado'], number> = {
+  VALIDO: 0,
+  SALA: 1,
+  AVISO: 2,
+};
 
 interface DestinoCelda {
   dia: DiaSemana;
@@ -102,9 +118,16 @@ export class HorarioGrillaComponent implements OnInit {
   // Activa el arrastre de las celdas con arrastrable = true
   @Input() arrastrable = false;
 
+  // Destinos marcados mientras se arrastra, por "DIA|bloque" (null = sin marcas).
+  // Con marcas, los bloques sin marca se atenúan.
+  @Input() marcasDestino: Record<string, MarcaDestino> | null = null;
+
   @Output() seleccionar = new EventEmitter<{ dia: DiaSemana; bloque: number }>();
   @Output() mover = new EventEmitter<MovimientoCelda>();
   @Output() celdaClick = new EventEmitter<CeldaGrilla>();
+  // Empieza y termina el arrastre de una celda (para que la página marque destinos)
+  @Output() arrastreInicio = new EventEmitter<CeldaGrilla>();
+  @Output() arrastreFin = new EventEmitter<void>();
 
   grilla: BloqueGrillaDTO[] = [];
   cargandoGrilla = false;
@@ -187,6 +210,19 @@ export class HorarioGrillaComponent implements OnInit {
     return { dia, bloque };
   }
 
+  // Marca de un <td> que ocupa `filas` bloques desde `bloque`: la mejor de sus bloques
+  marcaDe(dia: DiaSemana, bloque: number, filas = 1): MarcaDestino | null {
+    if (!this.marcasDestino) return null;
+    let mejor: MarcaDestino | null = null;
+    for (let b = bloque; b < bloque + filas; b++) {
+      const m = this.marcasDestino[`${dia}|${b}`];
+      if (m && (!mejor || PRIORIDAD_MARCA[m.estado] < PRIORIDAD_MARCA[mejor.estado])) {
+        mejor = m;
+      }
+    }
+    return mejor;
+  }
+
   // Fila (bloque) de la grilla que está a la altura del puntero
   private bloqueEn(y: number): number | null {
     const filas = this.host.nativeElement.querySelectorAll<HTMLElement>('tr[data-bloque]');
@@ -219,7 +255,7 @@ export class HorarioGrillaComponent implements OnInit {
     const inicio = destino - this.filaTomada;
     this.filaTomada = 0;
     if (dia === celda.dia && inicio === celda.bloque_inicio) return;
-    this.mover.emit({ celda, dia, bloque_inicio: inicio });
+    this.mover.emit({ celda, dia, bloque_inicio: inicio, bloque_soltado: destino });
   }
 
   private fallbackGrilla(): BloqueGrillaDTO[] {

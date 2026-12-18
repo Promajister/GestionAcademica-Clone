@@ -24,6 +24,7 @@ import {
   PlanDTO,
   PropuestaHorarioDTO,
   SesionPropuestaDTO,
+  DestinoSesionDTO,
   TIPO_CURSO_LABEL,
   MOTIVO_NO_ASIGNADO_LABEL,
   ADVERTENCIA_LABEL,
@@ -32,6 +33,7 @@ import { SalaDTO } from '../../services/salas-api.service';
 import {
   HorarioGrillaComponent,
   CeldaGrilla,
+  MarcaDestino,
   MovimientoCelda,
 } from '../horario-grilla/horario-grilla.component';
 import { formatoAlcanceLegible } from '../horario-grilla/horario-grilla-page.component';
@@ -159,6 +161,8 @@ export class HorarioPropuestaComponent implements OnInit {
   // ---------- GEN-F02: edición manual del borrador ----------
   // Pila para deshacer: vive en la página (se pierde al recargar o cambiar de plan)
   historial: Movimiento[] = [];
+  // Destinos marcados en la grilla mientras se arrastra una sesión (null = sin arrastre)
+  marcasDestino: Record<string, MarcaDestino> | null = null;
   salas: SalaDTO[] = [];
   // Sesión elegida con un clic, para cambiarle la sala
   seleccion: { ref: RefSesion; curso: CursoPropuestaDTO; sesion: SesionPropuestaDTO } | null =
@@ -481,14 +485,76 @@ export class HorarioPropuestaComponent implements OnInit {
   // Una celda soltada en otro lugar. Si la sesión quedó partida en la grilla (por un
   // bloque protegido), se conserva el desplazamiento respecto de su primer bloque
   onMover(m: MovimientoCelda): void {
+    this.marcasDestino = null;
     const ref = m.celda.ref as RefSesion | undefined;
     if (!ref || !this.esBorrador) return;
+    const desde = { dia: ref.dia, bloque: ref.bloque_inicio, id_sala: ref.id_sala };
+
+    // Soltada sobre un destino marcado: la sesión cae en ese par (aunque se haya tomado
+    // por su segundo bloque) y, si el destino es azul, en la sala que propone
+    const largo = this.largoSesion(ref);
+    const marcado = this.destinosDe(ref).find(
+      (d) =>
+        d.dia === m.dia &&
+        m.bloque_soltado >= d.bloque_inicio &&
+        m.bloque_soltado <= d.bloque_inicio + largo - 1,
+    );
+    if (marcado) {
+      this.enviarMovimiento({
+        id_curso: ref.id_curso,
+        desde,
+        hacia: { dia: marcado.dia, bloque: marcado.bloque_inicio, id_sala: marcado.id_sala },
+      });
+      return;
+    }
+
+    // Fuera de las marcas: se intenta igual y el backend explica por qué no se puede
     const bloque = m.bloque_inicio - (m.celda.bloque_inicio - ref.bloque_inicio);
     this.enviarMovimiento({
       id_curso: ref.id_curso,
-      desde: { dia: ref.dia, bloque: ref.bloque_inicio, id_sala: ref.id_sala },
+      desde,
       hacia: { dia: m.dia, bloque, id_sala: ref.id_sala },
     });
+  }
+
+  // Al tomar una sesión del borrador se marcan sus destinos: verde (válido), azul
+  // (válido cambiando de sala) y ámbar (válido con avisos)
+  onArrastreInicio(c: CeldaGrilla): void {
+    const ref = c.ref as RefSesion | undefined;
+    if (!ref || !this.esBorrador) return;
+    const largo = this.largoSesion(ref);
+    const marcas: Record<string, MarcaDestino> = {};
+    for (const d of this.destinosDe(ref)) {
+      const marca: MarcaDestino =
+        d.avisos.length > 0
+          ? { estado: 'AVISO', texto: d.cruce_docente ? 'Cruce docente' : 'Con aviso' }
+          : d.estado === 'CAMBIA_SALA'
+            ? { estado: 'SALA', texto: d.sala }
+            : { estado: 'VALIDO' };
+      if (d.estado === 'CAMBIA_SALA' && d.avisos.length > 0) {
+        marca.texto = `${d.sala} · ${marca.texto}`;
+      }
+      for (let b = d.bloque_inicio; b < d.bloque_inicio + largo; b++) {
+        marcas[`${d.dia}|${b}`] = marca;
+      }
+    }
+    this.marcasDestino = marcas;
+  }
+
+  onArrastreFin(): void {
+    // Si se soltó en un destino, onMover ya las quitó; si se canceló, se quitan aquí
+    setTimeout(() => (this.marcasDestino = null));
+  }
+
+  private destinosDe(ref: RefSesion): DestinoSesionDTO[] {
+    return this.propuesta?.destinos?.[`${ref.id_curso}|${ref.dia}|${ref.bloque_inicio}`] ?? [];
+  }
+
+  private largoSesion(ref: RefSesion): number {
+    const s = this.propuesta?.cursos
+      .find((c) => c.id_curso === ref.id_curso)
+      ?.sesiones.find((x) => x.dia === ref.dia && x.bloque_inicio === ref.bloque_inicio);
+    return s ? s.bloque_fin - s.bloque_inicio + 1 : 2;
   }
 
   onCeldaClick(c: CeldaGrilla): void {

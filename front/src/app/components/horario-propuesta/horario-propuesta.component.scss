@@ -605,3 +605,32 @@
     margin-right: 4px;
   }
 }
+
+// GEN-F02: leyenda de los destinos marcados al arrastrar (mismos colores que la grilla)
+.marca-leyenda {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.6;
+
+  &--valido {
+    color: #15803d;
+    background: #dcfce7;
+    box-shadow: inset 0 0 0 1px #16a34a;
+  }
+
+  &--sala {
+    color: #1d4ed8;
+    background: #dbeafe;
+    box-shadow: inset 0 0 0 1px #2563eb;
+  }
+
+  &--aviso {
+    color: #b45309;
+    background: #fef3c7;
+    box-shadow: inset 0 0 0 1px #d97706;
+  }
+}

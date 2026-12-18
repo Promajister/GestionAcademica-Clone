@@ -483,6 +483,87 @@
   }
 }
 
+// GEN-F02: destinos marcados mientras se arrastra (la página entrega las marcas)
+.grilla-table.con-destinos {
+  .td-celda-vacia,
+  .td-celda {
+    position: relative;
+  }
+
+  // Lo que no es destino se atenúa
+  .td-celda-vacia:not(.destino-valido):not(.destino-sala):not(.destino-aviso) {
+    background: #f1f5f9 !important;
+  }
+
+  .td-celda:not(.destino-valido):not(.destino-sala):not(.destino-aviso) {
+    opacity: 0.55;
+  }
+
+  .destino-valido {
+    background-color: #dcfce7 !important;
+    box-shadow: inset 0 0 0 2px #16a34a;
+  }
+
+  .destino-sala {
+    background-color: #dbeafe !important;
+    box-shadow: inset 0 0 0 2px #2563eb;
+  }
+
+  .destino-aviso {
+    background-color: #fef3c7 !important;
+    box-shadow: inset 0 0 0 2px #d97706;
+  }
+
+  // Bloque bajo el puntero: borde más grueso
+  .destino-valido.cdk-drop-list-dragging {
+    background-color: #bbf7d0 !important;
+    box-shadow: inset 0 0 0 4px #15803d;
+  }
+
+  .destino-sala.cdk-drop-list-dragging {
+    background-color: #bfdbfe !important;
+    box-shadow: inset 0 0 0 4px #1d4ed8;
+  }
+
+  .destino-aviso.cdk-drop-list-dragging {
+    background-color: #fde68a !important;
+    box-shadow: inset 0 0 0 4px #b45309;
+  }
+
+  // Bajo el puntero pero sin marca: no se resalta como destino
+  .td-celda-vacia.cdk-drop-list-dragging:not(.destino-valido):not(.destino-sala):not(.destino-aviso) {
+    background: #f1f5f9 !important;
+    box-shadow: inset 0 0 0 2px #cbd5e1;
+  }
+
+  // Texto corto del destino (ej. "Sala 6", "Cruce docente")
+  [data-destino]::after {
+    content: attr(data-destino);
+    position: absolute;
+    right: 4px;
+    bottom: 3px;
+    max-width: calc(100% - 8px);
+    overflow: hidden;
+    padding: 1px 6px;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.9);
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1.4;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    pointer-events: none;
+  }
+
+  .destino-sala[data-destino]::after {
+    color: #1d4ed8;
+  }
+
+  .destino-aviso[data-destino]::after {
+    color: #b45309;
+  }
+}
+
 .celda-movible {
   cursor: grab;
 }

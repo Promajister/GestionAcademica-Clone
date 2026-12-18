@@ -21,10 +21,13 @@ import { PeriodoDto, ValidacionDto } from './dto/clases-periodo.dto';
 import { MoverSesionDto } from './dto/mover-sesion.dto';
 import { SOLO_SEMANALES } from '../common/protegidos-fecha';
 import {
+  DestinoSesion,
   OcupacionMover,
   choqueAlMover,
+  destinosDeSesion,
   docentesSinDisponibilidad,
 } from './reglas-mover';
+import { protegidoAfecta } from './protegidos';
 import {
   Actividad,
   BloqueActividad,
@@ -99,6 +102,9 @@ export interface PropuestaHorarioResponse {
   validacion: ValidacionPlan | null;
   // GEN-F02: avisos del último movimiento (ej. docente sin disponibilidad declarada)
   avisos?: string[];
+  // GEN-F02, solo en un BORRADOR: dónde puede soltarse cada sesión, para marcarlo al
+  // arrastrar. Clave "id_curso|DIA|bloque_inicio" de la sesión.
+  destinos?: Record<string, DestinoSesion[]>;
 }
 
 export interface ValidacionPlan {
@@ -120,6 +126,13 @@ const INCLUDE_CURSO = {
 } satisfies Prisma.CursoInclude;
 
 type CursoCargado = Prisma.CursoGetPayload<{ include: typeof INCLUDE_CURSO }>;
+
+// Curso de una clase que ocupa un bloque al mover (con sus docentes, para los cruces)
+const CURSO_OCUPACION = {
+  asignatura: true,
+  malla: true,
+  cargaDocentes: { select: { id_usuario: true } },
+} satisfies Prisma.CursoInclude;
 
 // Curso de una clase ya guardada: asignatura, malla con su plan y docentes
 const INCLUDE_CURSO_ACTIVIDAD = {
@@ -526,7 +539,7 @@ export class PropuestasService {
     const [propios, otros, externos, reservas] = await Promise.all([
       this.prisma.horario.findMany({
         where: { estado, curso: this.filtroCursosPlan(ctx) },
-        include: { sala: true, curso: { include: { asignatura: true, malla: true } } },
+        include: { sala: true, curso: { include: CURSO_OCUPACION } },
       }),
       this.prisma.horario.findMany({
         where: {
@@ -536,11 +549,11 @@ export class PropuestasService {
             NOT: { malla: { id_plan: ctx.idPlan } },
           },
         },
-        include: { sala: true, curso: { include: { asignatura: true, malla: true } } },
+        include: { sala: true, curso: { include: CURSO_OCUPACION } },
       }),
       this.prisma.horarioExterno.findMany({
         where: { curso: { year: ctx.year, semestre: ctx.periodo } },
-        include: { sala: true, curso: { include: { asignatura: true, malla: true } } },
+        include: { sala: true, curso: { include: CURSO_OCUPACION } },
       }),
       this.prisma.bloqueProtegido.findMany({
         where: {
@@ -567,6 +580,7 @@ export class PropuestasService {
       id_bloque: f.id_bloque,
       id_sala: f.id_sala,
       sala: f.sala?.nombre ?? null,
+      docentes: f.curso.cargaDocentes.map((cd) => cd.id_usuario),
     });
 
     return [
@@ -654,7 +668,90 @@ export class PropuestasService {
   ): Promise<PropuestaHorarioResponse> {
     const respuesta = this.armarRespuesta(ctx, resultados, estado, conMotivos);
     respuesta.validacion = estado ? await this.validarPlan(ctx, estado) : null;
+    if (estado === EstadoHorario.BORRADOR) {
+      respuesta.destinos = await this.destinosBorrador(ctx, respuesta.cursos);
+    }
     return respuesta;
+  }
+
+  // GEN-F02: para cada sesión del borrador, los lugares donde se puede soltar
+  // (reglas-mover.ts: mismas reglas que `mover`). Se calcula una vez por respuesta
+  // para que la grilla marque los destinos al empezar a arrastrar, sin esperar.
+  private async destinosBorrador(
+    ctx: Contexto,
+    cursos: CursoPropuesta[],
+  ): Promise<Record<string, DestinoSesion[]>> {
+    const idsDocentes = [
+      ...new Set(cursos.flatMap((c) => c.docentes.map((d) => d.id_usuario))),
+    ];
+    const [ocupacion, salas, protegidos, disponibilidad] = await Promise.all([
+      this.ocupacionParaMover(ctx, EstadoHorario.BORRADOR),
+      this.prisma.sala.findMany({
+        where: { activo: true, tipo: TipoSala.CLASES },
+        select: { id_sala: true, nombre: true, capacidad: true },
+      }),
+      this.protegidosEntrada(),
+      idsDocentes.length
+        ? this.prisma.disponibilidad.findMany({ where: { id_usuario: { in: idsDocentes } } })
+        : Promise.resolve([]),
+    ]);
+    const dias = [...ctx.idPorDia.entries()]
+      .map(([clave, id_dia]) => ({ id_dia, clave, nombre: DIA_LEGIBLE[clave] }))
+      .sort((a, b) => a.id_dia - b.id_dia);
+
+    const resultado: Record<string, DestinoSesion[]> = {};
+    for (const c of cursos) {
+      const docentes = c.docentes.map((d) => ({
+        id_usuario: d.id_usuario,
+        nombre: d.nombre,
+        contrato: d.contrato,
+        disponibilidad: new Set(
+          disponibilidad
+            .filter((x) => x.id_usuario === d.id_usuario)
+            .map((x) => `${x.id_dia}|${x.id_bloque}`),
+        ),
+      }));
+      // Las reservas de sala ya están en la ocupación
+      const afectado = {
+        codigo_carrera: ctx.codigoCarrera,
+        nivel: c.nivel,
+        docentes: c.docentes.map((d) => ({ id_usuario: d.id_usuario, contrato: d.contrato })),
+      };
+      const protegidosCurso = protegidos.filter(
+        (p) => p.alcance !== AlcanceBloqueProtegido.SALA && protegidoAfecta(p, afectado),
+      );
+
+      for (const s of c.sesiones) {
+        const idDia = ctx.idPorDia.get(s.dia)!;
+        const propias = new Set<string>();
+        for (let b = s.bloque_inicio; b <= s.bloque_fin; b++) propias.add(`${idDia}|${b}`);
+        resultado[`${c.id_curso}|${s.dia}|${s.bloque_inicio}`] = destinosDeSesion({
+          sesion: {
+            id_curso: c.id_curso,
+            id_plan: ctx.idPlan,
+            nivel: c.nivel,
+            codigo: c.codigo_asignatura,
+            grupo: c.grupo,
+            inscritos: c.inscritos,
+          },
+          largo: s.bloque_fin - s.bloque_inicio + 1,
+          actual: { id_dia: idDia, bloque_inicio: s.bloque_inicio, id_sala: s.id_sala },
+          dias,
+          salas,
+          docentes,
+          ocupacion: ocupacion.filter(
+            (o) =>
+              !(
+                o.origen === 'INTERNA' &&
+                o.id_curso === c.id_curso &&
+                propias.has(`${o.id_dia}|${o.id_bloque}`)
+              ),
+          ),
+          protegidos: protegidosCurso,
+        });
+      }
+    }
+    return resultado;
   }
 
   // ======================================================================

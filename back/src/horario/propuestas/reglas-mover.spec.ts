@@ -2,7 +2,9 @@ import {
   DestinoMover,
   OcupacionMover,
   SesionAMover,
+  EntradaDestinos,
   choqueAlMover,
+  destinosDeSesion,
   docentesSinDisponibilidad,
   esParAlineado,
 } from './reglas-mover';
@@ -104,5 +106,66 @@ describe('reglas-mover', () => {
       destino(),
     );
     expect(avisos).toEqual(['Ana no declaró disponibilidad el Martes B3–B4']);
+  });
+
+  describe('destinosDeSesion (marcas al arrastrar)', () => {
+    // Sesión de 2 bloques el lunes B1-B2 en la sala 5; un solo día para acotar
+    const entrada = (o: Partial<EntradaDestinos> = {}): EntradaDestinos => ({
+      sesion,
+      largo: 2,
+      actual: { id_dia: 1, bloque_inicio: 1, id_sala: 5 },
+      dias: [{ id_dia: 2, clave: 'MARTES', nombre: 'Martes' }],
+      salas: [
+        { id_sala: 5, nombre: 'Sala 5', capacidad: 40 },
+        { id_sala: 8, nombre: 'Sala 8', capacidad: 60 },
+        { id_sala: 6, nombre: 'Sala 6', capacidad: 35 },
+      ],
+      docentes: [],
+      ocupacion: [],
+      protegidos: [],
+      ...o,
+    });
+    const en = (r: ReturnType<typeof destinosDeSesion>, b: number) =>
+      r.find((d) => d.bloque_inicio === b);
+
+    it('ofrece solo pares alineados, sin el lugar actual', () => {
+      const r = destinosDeSesion(
+        entrada({ dias: [{ id_dia: 1, clave: 'LUNES', nombre: 'Lunes' }] }),
+      );
+      expect(r.map((d) => d.bloque_inicio)).toEqual([3, 5, 7, 9, 11]);
+      expect(r.every((d) => d.estado === 'VALIDO' && d.id_sala === 5)).toBe(true);
+    });
+
+    it('con la sala ocupada propone la sala libre más pequeña que alcanza (CAMBIA_SALA)', () => {
+      const r = destinosDeSesion(
+        entrada({ ocupacion: [ocup({ id_plan: 2, id_sala: 5, id_bloque: 3 })] }),
+      );
+      expect(en(r, 3)).toMatchObject({ estado: 'CAMBIA_SALA', id_sala: 6, sala: 'Sala 6' });
+      expect(en(r, 5)).toMatchObject({ estado: 'VALIDO', id_sala: 5 });
+    });
+
+    it('omite el destino si choca con el mismo nivel (ninguna sala lo arregla)', () => {
+      const r = destinosDeSesion(entrada({ ocupacion: [ocup({ id_bloque: 4 })] }));
+      expect(en(r, 3)).toBeUndefined();
+    });
+
+    it('advierte cruce de docente, bloque protegido y falta de disponibilidad', () => {
+      const r = destinosDeSesion(
+        entrada({
+          docentes: [
+            { id_usuario: 7, nombre: 'Ana', contrato: 'HORAS', disponibilidad: new Set(['2|3', '2|4']) },
+          ],
+          ocupacion: [ocup({ id_plan: 2, id_sala: 9, id_bloque: 3, docentes: [7] })],
+          protegidos: [{ id_dia: 2, id_bloque: 5, nombre: 'Consejo' }],
+        }),
+      );
+      expect(en(r, 3)).toMatchObject({ estado: 'VALIDO', cruce_docente: true });
+      expect(en(r, 3)!.avisos[0]).toMatch(/Ana tiene otra clase/);
+      expect(en(r, 5)!.cruce_docente).toBe(false);
+      expect(en(r, 5)!.avisos).toEqual([
+        'Ana no declaró disponibilidad el Martes B5–B6',
+        'Cae en el bloque protegido «Consejo»',
+      ]);
+    });
   });
 });

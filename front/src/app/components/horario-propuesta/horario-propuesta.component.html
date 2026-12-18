@@ -136,6 +136,10 @@
       <div class="hint-bloqueo">
         <mat-icon>open_with</mat-icon>
         Arrastra una clase a otro día o bloque para moverla, o haz clic en ella para cambiarle la sala.
+        Al arrastrar se marcan los destinos:
+        <span class="marca-leyenda marca-leyenda--valido">válido</span>
+        <span class="marca-leyenda marca-leyenda--sala">válido cambiando de sala</span>
+        <span class="marca-leyenda marca-leyenda--aviso">válido con aviso</span>
       </div>
     }
   </mat-card>
@@ -260,6 +264,9 @@
         <app-horario-grilla
           [celdas]="celdas"
           [arrastrable]="esBorrador && !ocupado"
+          [marcasDestino]="marcasDestino"
+          (arrastreInicio)="onArrastreInicio($event)"
+          (arrastreFin)="onArrastreFin()"
           (mover)="onMover($event)"
           (celdaClick)="onCeldaClick($event)"
           leyenda="propuesta"

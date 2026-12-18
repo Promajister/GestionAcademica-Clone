@@ -16,6 +16,9 @@
 //
 // A diferencia del generador, a mano SÍ se permite dejar dos sesiones del mismo curso
 // el mismo día (en bloques distintos).
+//
+// `destinosDeSesion` aplica estas mismas reglas a todos los lugares posibles de una
+// sesión, para marcar en la grilla dónde se puede soltar antes de arrastrar.
 
 export type OrigenOcupacion = 'INTERNA' | 'EXTERNA' | 'RESERVA';
 
@@ -32,6 +35,8 @@ export interface OcupacionMover {
   id_bloque: number;
   id_sala: number | null;
   sala: string | null;
+  // Docentes de la clase (para advertir cruces de docente al buscar destinos)
+  docentes?: number[];
 }
 
 export interface SesionAMover {
@@ -112,6 +117,137 @@ export function choqueAlMover(
   }
 
   return null;
+}
+
+// ---------------------------------------------------------------------------
+// Destinos posibles de una sesión (para marcarlos al arrastrar)
+// ---------------------------------------------------------------------------
+
+export interface SalaMover {
+  id_sala: number;
+  nombre: string;
+  capacidad: number;
+}
+
+export interface DocenteMover {
+  id_usuario: number;
+  nombre: string;
+  contrato: string;
+  disponibilidad: Set<string>; // claves "id_dia|id_bloque"
+}
+
+// VALIDO: se puede soltar dejando la sala actual.
+// CAMBIA_SALA: la sala actual no sirve ahí (ocupada o chica), pero otra sí: al soltar
+// se usa `id_sala` (la más pequeña que alcanza para los inscritos).
+export type EstadoDestino = 'VALIDO' | 'CAMBIA_SALA';
+
+export interface DestinoSesion {
+  dia: string; // clave del día (LUNES, MARTES...)
+  id_dia: number;
+  bloque_inicio: number;
+  estado: EstadoDestino;
+  id_sala: number;
+  sala: string;
+  // Lo que se advierte sin rechazar: cruce de docente, bloque protegido, sin disponibilidad
+  avisos: string[];
+  // Deja un cruce de docente: se puede mover, pero así no se puede guardar
+  cruce_docente: boolean;
+}
+
+export interface EntradaDestinos {
+  sesion: SesionAMover;
+  largo: number; // bloques de la sesión (1 o 2)
+  actual: { id_dia: number; bloque_inicio: number; id_sala: number };
+  dias: { id_dia: number; clave: string; nombre: string }[];
+  salas: SalaMover[]; // salas de clases activas
+  docentes: DocenteMover[];
+  ocupacion: OcupacionMover[]; // sin las filas de la propia sesión
+  // Bloques protegidos que alcanzan al curso (sin las reservas de sala, que van en ocupacion)
+  protegidos: { id_dia: number; id_bloque: number; nombre: string }[];
+}
+
+// Todos los (día, bloque inicial) donde la sesión podría quedar, salvo donde está.
+// Un destino rechazado con todas las salas no se incluye.
+export function destinosDeSesion(e: EntradaDestinos): DestinoSesion[] {
+  const porBloque = new Map<string, OcupacionMover[]>();
+  for (const o of e.ocupacion) {
+    const k = `${o.id_dia}|${o.id_bloque}`;
+    const lista = porBloque.get(k);
+    if (lista) lista.push(o);
+    else porBloque.set(k, [o]);
+  }
+  const salaActual = e.salas.find((s) => s.id_sala === e.actual.id_sala);
+  const alternativas = e.salas
+    .filter((s) => s.id_sala !== e.actual.id_sala)
+    .sort((a, b) => a.capacidad - b.capacidad || a.nombre.localeCompare(b.nombre));
+  const idsDocentes = new Set(e.docentes.map((d) => d.id_usuario));
+
+  const resultado: DestinoSesion[] = [];
+  for (const dia of e.dias) {
+    for (let inicio = 1; inicio + e.largo - 1 <= ULTIMO_BLOQUE; inicio++) {
+      const bloques = Array.from({ length: e.largo }, (_, i) => inicio + i);
+      if (!esParAlineado(bloques)) continue;
+      if (dia.id_dia === e.actual.id_dia && inicio === e.actual.bloque_inicio) continue;
+
+      const enDestino = bloques.flatMap((b) => porBloque.get(`${dia.id_dia}|${b}`) ?? []);
+      const prueba = (s: SalaMover) =>
+        choqueAlMover(
+          e.sesion,
+          {
+            id_dia: dia.id_dia,
+            dia: dia.nombre,
+            bloques,
+            id_sala: s.id_sala,
+            sala: s.nombre,
+            capacidad: s.capacidad,
+          },
+          enDestino,
+        ) === null;
+
+      let estado: EstadoDestino;
+      let sala: SalaMover | undefined;
+      if (salaActual && prueba(salaActual)) {
+        estado = 'VALIDO';
+        sala = salaActual;
+      } else {
+        sala = alternativas.find(prueba);
+        if (!sala) continue;
+        estado = 'CAMBIA_SALA';
+      }
+
+      // Avisos (no rechazan)
+      const avisos: string[] = [];
+      const ocupados = new Set(
+        enDestino
+          .flatMap((o) => o.docentes ?? [])
+          .filter((id) => idsDocentes.has(id)),
+      );
+      for (const d of e.docentes.filter((x) => ocupados.has(x.id_usuario))) {
+        avisos.push(`${d.nombre} tiene otra clase a esa hora (cruce de docente: no se podrá guardar)`);
+      }
+      avisos.push(...docentesSinDisponibilidad(e.docentes, { id_dia: dia.id_dia, dia: dia.nombre, bloques }));
+      const protegidos = [
+        ...new Set(
+          e.protegidos
+            .filter((p) => p.id_dia === dia.id_dia && bloques.includes(p.id_bloque))
+            .map((p) => p.nombre),
+        ),
+      ];
+      for (const nombre of protegidos) avisos.push(`Cae en el bloque protegido «${nombre}»`);
+
+      resultado.push({
+        dia: dia.clave,
+        id_dia: dia.id_dia,
+        bloque_inicio: inicio,
+        estado,
+        id_sala: sala.id_sala,
+        sala: sala.nombre,
+        avisos,
+        cruce_docente: ocupados.size > 0,
+      });
+    }
+  }
+  return resultado;
 }
 
 // Advertencia (no rechaza): docentes por horas que no declararon disponibilidad en el destino.

@@ -84,7 +84,8 @@
     <table
       class="grilla-table"
       [class.modo-seleccion]="modo === 'seleccion'"
-      [class.modo-arrastre]="arrastrable">
+      [class.modo-arrastre]="arrastrable"
+      [class.con-destinos]="!!marcasDestino">
       <thead>
         <tr>
           <th class="th-horario">Bloque / Horario</th>
@@ -149,6 +150,10 @@
                 [class.celda-alerta-choque]="celda.advertencia_choque"
                 [class.celda-cruce]="celda.cruce"
                 [class.celda-seleccionada]="celda.seleccionada"
+                [class.destino-valido]="marcaDe(d.dia, b.numero, calcularRowspan(celda))?.estado === 'VALIDO'"
+                [class.destino-sala]="marcaDe(d.dia, b.numero, calcularRowspan(celda))?.estado === 'SALA'"
+                [class.destino-aviso]="marcaDe(d.dia, b.numero, calcularRowspan(celda))?.estado === 'AVISO'"
+                [attr.data-destino]="marcaDe(d.dia, b.numero, calcularRowspan(celda))?.texto || null"
                 [matTooltip]="tooltipDe(celda)"
                 matTooltipClass="tooltip-multilinea"
                 cdkDropList
@@ -161,6 +166,8 @@
                   class="celda-content"
                   cdkDrag
                   [cdkDragData]="celda"
+                  (cdkDragStarted)="arrastreInicio.emit(celda)"
+                  (cdkDragEnded)="arrastreFin.emit()"
                   (pointerdown)="tomar($event, celda)"
                   [cdkDragDisabled]="!arrastrable || !celda.arrastrable"
                   [class.celda-movible]="arrastrable && celda.arrastrable">
@@ -215,6 +222,10 @@
             } @else {
               <td
                 class="td-celda-vacia"
+                [class.destino-valido]="marcaDe(d.dia, b.numero)?.estado === 'VALIDO'"
+                [class.destino-sala]="marcaDe(d.dia, b.numero)?.estado === 'SALA'"
+                [class.destino-aviso]="marcaDe(d.dia, b.numero)?.estado === 'AVISO'"
+                [attr.data-destino]="marcaDe(d.dia, b.numero)?.texto || null"
                 cdkDropList
                 cdkDropListSortingDisabled
                 [cdkDropListData]="destino(d.dia, b.numero)"

@@ -280,6 +280,24 @@ export interface PropuestaHorarioDTO {
   validacion: ValidacionDTO | null;
   // GEN-F02: avisos del último movimiento (ej. docente por horas sin disponibilidad)
   avisos?: string[];
+  // GEN-F02, solo en un borrador: dónde puede soltarse cada sesión.
+  // Clave "id_curso|DIA|bloque_inicio" de la sesión.
+  destinos?: Record<string, DestinoSesionDTO[]>;
+}
+
+// Lugar donde se puede soltar una sesión del borrador.
+// VALIDO: queda en su sala. CAMBIA_SALA: su sala no sirve ahí y se usa `id_sala`.
+export interface DestinoSesionDTO {
+  dia: DiaSemana;
+  id_dia: number;
+  bloque_inicio: number;
+  estado: 'VALIDO' | 'CAMBIA_SALA';
+  id_sala: number;
+  sala: string;
+  // Se puede mover, pero con advertencias (cruce de docente, protegido, disponibilidad)
+  avisos: string[];
+  // Deja un cruce de docente: así no se puede guardar
+  cruce_docente: boolean;
 }
 
 export interface PlanPeriodoPayload {
