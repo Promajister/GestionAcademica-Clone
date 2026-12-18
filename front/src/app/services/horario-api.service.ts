@@ -131,8 +131,6 @@ export interface BloqueProtegidoDTO {
   id_dia?: number;
   // YYYY-MM-DD si es de una sola fecha; null si se repite cada semana
   fecha: string | null;
-  // HOR-21: quién pidió la reserva de sala de una sola fecha
-  responsable?: string | null;
   bloque_inicio: number;
   bloque_fin: number;
   bloques?: number[];
@@ -167,8 +165,6 @@ export interface CreateBloqueProtegidoPayload {
   contrato?: string;
   id_usuario?: number;
   id_sala?: number;
-  // Obligatorio en una reserva de sala de una sola fecha
-  responsable?: string;
 }
 
 export interface ProfesorItemDTO {
